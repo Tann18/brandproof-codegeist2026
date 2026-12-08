@@ -18,6 +18,8 @@ export default function App() {
   const [channel, setChannel] = useState("instagram");
   const [adCopy, setAdCopy] = useState("");
   const [imageDataUrl, setImageDataUrl] = useState(null);
+  const [clientDimensions, setClientDimensions] = useState(null);
+  const [clientColors, setClientColors] = useState(null);
   const [filename, setFilename] = useState("");
   const [uploading, setUploading] = useState(false);
 
@@ -68,43 +70,107 @@ export default function App() {
     if (!file) return;
     setFilename(file.name);
     const reader = new FileReader();
-    reader.onload = () => setImageDataUrl(reader.result);
+    reader.onload = () => {
+      const rawUrl = reader.result;
+      const img = new Image();
+      img.onload = () => {
+        const format = file.type.includes("png") ? "PNG" : "JPEG";
+        setClientDimensions({ width: img.naturalWidth, height: img.naturalHeight, format });
+
+        // Sample dominant colors & create compact preview (<150KB) for Forge SQL
+        const maxDim = 900;
+        const scale = Math.min(1, maxDim / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+        canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+        const ctx = canvas.getContext("2d");
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        // Sample 24x24 grid for dominant colors
+        const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        const counts = new Map();
+        const stepX = Math.max(1, Math.floor(canvas.width / 24));
+        const stepY = Math.max(1, Math.floor(canvas.height / 24));
+        for (let y = 0; y < canvas.height; y += stepY) {
+          for (let x = 0; x < canvas.width; x += stepX) {
+            const idx = (y * canvas.width + x) * 4;
+            if (data[idx + 3] < 128) continue;
+            const r = data[idx] & 0xf8;
+            const g = data[idx + 1] & 0xf8;
+            const b = data[idx + 2] & 0xf8;
+            const hex =
+              "#" +
+              [r, g, b].map((v) => v.toString(16).padStart(2, "0").toUpperCase()).join("");
+            counts.set(hex, (counts.get(hex) || 0) + 1);
+          }
+        }
+        const topColors = Array.from(counts.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 4)
+          .map(([hex]) => hex);
+        setClientColors(topColors);
+        setImageDataUrl(canvas.toDataURL("image/jpeg", 0.82));
+      };
+      img.src = rawUrl;
+    };
     reader.readAsDataURL(file);
   };
 
   const handleUploadAudit = async (e) => {
     e.preventDefault();
     setUploading(true);
+    setErrorMsg(null);
     try {
       await invoke("auditAndSaveCreative", {
         title,
         channel,
         adCopy,
         imageDataUrl,
+        clientDimensions,
+        clientColors,
         filename: filename || "creative.png"
       });
       setAdCopy("");
       setImageDataUrl(null);
+      setClientDimensions(null);
+      setClientColors(null);
       setFilename("");
       await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
     } finally {
       setUploading(false);
     }
   };
 
   const handleAddPin = async (pinPayload) => {
-    await invoke("addImagePin", pinPayload);
-    await loadData();
+    setErrorMsg(null);
+    try {
+      await invoke("addImagePin", pinPayload);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
+    }
   };
 
   const handleTogglePin = async (pinId, resolved) => {
-    await invoke("togglePin", { pinId, resolved });
-    await loadData();
+    setErrorMsg(null);
+    try {
+      await invoke("togglePin", { pinId, resolved });
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
+    }
   };
 
   const handleSetApproval = async (role, approved, version) => {
-    await invoke("setApproval", { role, approved, version });
-    await loadData();
+    setErrorMsg(null);
+    try {
+      await invoke("setApproval", { role, approved, version });
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
+    }
   };
 
   if (loading) {
