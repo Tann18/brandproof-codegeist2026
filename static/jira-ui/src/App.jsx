@@ -289,6 +289,10 @@ export default function App() {
               </div>
               {gate.brandApproved && gate.legalApproved ? (
                 <span className="pill pill-green">Final Approved — Synced to Confluence Library</span>
+              ) : gate.brandApproved ? (
+                <span className="pill pill-amber">Waiting on Legal Sign-Off</span>
+              ) : gate.legalApproved ? (
+                <span className="pill pill-amber">Waiting on Brand Sign-Off</span>
               ) : (
                 <span className="pill pill-amber">Waiting on Brand + Legal Sign-Off</span>
               )}
