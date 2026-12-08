@@ -287,15 +287,15 @@ export default function App() {
                   {gate.legalApproved ? `✓ Legal Approved (${gate.legalApprovedBy})` : "Approve Legal"}
                 </button>
               </div>
-              {gate.brandApproved && gate.legalApproved ? (
-                <span className="pill pill-green">Final Approved — Synced to Confluence Library</span>
-              ) : gate.brandApproved ? (
-                <span className="pill pill-amber">Waiting on Legal Sign-Off</span>
-              ) : gate.legalApproved ? (
-                <span className="pill pill-amber">Waiting on Brand Sign-Off</span>
-              ) : (
-                <span className="pill pill-amber">Waiting on Brand + Legal Sign-Off</span>
-              )}
+              <div style={{ fontSize: 12, fontWeight: 600, color: "#42526e" }}>
+                {gate.brandApproved && gate.legalApproved
+                  ? "Final Approved — Synced to Confluence Library"
+                  : gate.brandApproved
+                  ? "Waiting on Legal Sign-Off"
+                  : gate.legalApproved
+                  ? "Waiting on Brand Sign-Off"
+                  : "Waiting on Brand + Legal Sign-Off"}
+              </div>
             </div>
           </div>
         </div>
