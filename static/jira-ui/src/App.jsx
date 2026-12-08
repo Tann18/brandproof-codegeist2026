@@ -315,7 +315,8 @@ export default function App() {
                 </button>
               </div>
 
-              {confirmRevokeRole && (
+              {((confirmRevokeRole === "brand" && gate.brandApproved) ||
+                (confirmRevokeRole === "legal" && gate.legalApproved)) && (
                 <div className="confirm-bar">
                   <span>
                     Revoke {confirmRevokeRole === "brand" ? "Brand" : "Legal"} approval?
