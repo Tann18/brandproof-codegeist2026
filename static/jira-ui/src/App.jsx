@@ -302,7 +302,7 @@ export default function App() {
               {confirmRevokeRole && (
                 <div className="confirm-bar">
                   <span>
-                    Revoke <strong>{confirmRevokeRole === "brand" ? "Brand" : "Legal"}</strong> approval?
+                    Revoke {confirmRevokeRole === "brand" ? "Brand" : "Legal"} approval?
                   </span>
                   <div style={{ display: "flex", gap: 6 }}>
                     <button
