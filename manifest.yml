@@ -1,0 +1,135 @@
+app:
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/REPLACE_WITH_FORGE_REGISTER_ID
+  rovo:
+    tag: brndprf
+    description: "Visual creative proofing, brand compliance, and approved asset hub for Jira & Confluence."
+    keywords:
+      - brand-compliance
+      - creative-proofing
+      - marketing-ops
+      - rovo-mcp
+
+modules:
+  sql:
+    - key: main-db
+      engine: mysql
+
+  jira:issuePanel:
+    - key: brandproof-issue-panel
+      resource: jira-ui
+      resolver:
+        function: jira-resolver
+      title: BrandProof Studio
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:projectPage:
+    - key: brandproof-campaign-gallery
+      resource: jira-ui
+      resolver:
+        function: jira-resolver
+      title: BrandProof Campaign Gallery
+      icon: https://developer.atlassian.com/platform/forge/images/icons/project-page-icon.svg
+
+  confluence:macro:
+    - key: brandproof-approved-library
+      resource: confluence-macro
+      resolver:
+        function: macro-resolver
+      title: BrandProof Approved Assets
+      description: Live gallery of Brand & Legal approved campaign creatives.
+
+  trigger:
+    - key: brandproof-issue-updated
+      function: issue-updated-trigger
+      events:
+        - avi:jira:updated:issue
+
+  rovo:agent:
+    - key: brandproof-agent
+      name: BrandProof Copilot
+      description: "Checks campaign creatives against Confluence brand & legal rules and tracks approvals."
+      prompt: >
+        You are BrandProof Copilot, an assistant for Marketing, Design, and Legal teams.
+        Use your actions to check creative compliance, list blocked or approved assets,
+        and summarize pending visual feedback pins. Always cite exact rule violations.
+      actions:
+        - check-creative-compliance
+        - list-approved-assets
+        - get-pending-pins
+
+  rovo:mcp:
+    - key: brandproof-mcp
+      name: BrandProof MCP
+      tools:
+        - check-creative-compliance
+        - list-approved-assets
+        - get-pending-pins
+
+  action:
+    - key: check-creative-compliance
+      name: Check Creative Compliance
+      function: rovo-action-handler
+      actionVerb: GET
+      description: "Audits ad copy and creative status against Confluence Brand & Legal guidelines."
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: false
+          description: "Optional Jira issue key (e.g., MKT-12) to inspect."
+        adCopy:
+          title: Ad Copy Text
+          type: string
+          required: false
+          description: "Optional ad copy text to scan against brand & legal rules."
+    - key: list-approved-assets
+      name: List Approved Assets
+      function: rovo-action-handler
+      actionVerb: GET
+      description: "Lists all campaign creatives approved by both Brand and Legal."
+      inputs:
+        projectKey:
+          title: Project Key
+          type: string
+          required: false
+          description: "Optional Jira project key filter."
+    - key: get-pending-pins
+      name: Get Pending Feedback Pins
+      function: rovo-action-handler
+      actionVerb: GET
+      description: "Lists unresolved visual feedback pins on campaign creatives."
+      inputs:
+        issueKey:
+          title: Jira Issue Key
+          type: string
+          required: true
+          description: "Jira issue key to check for unresolved pins."
+
+  function:
+    - key: jira-resolver
+      handler: index.jiraResolver
+    - key: macro-resolver
+      handler: index.macroResolver
+    - key: issue-updated-trigger
+      handler: index.issueUpdatedTrigger
+    - key: rovo-action-handler
+      handler: index.rovoActionHandler
+
+resources:
+  - key: jira-ui
+    path: static/jira-ui/dist
+  - key: confluence-macro
+    path: static/confluence-macro
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:confluence-content.all
+    - read:confluence-space.summary
+    - storage:app

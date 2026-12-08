@@ -1,0 +1,8 @@
+node_modules/
+static/*/node_modules/
+static/*/dist/
+.env
+.env.*
+*.log
+*.pdf
+.DS_Store

@@ -1,0 +1,117 @@
+import { DEFAULT_BRAND_RULES } from "../contracts/types.js";
+import {
+  contrastRatio,
+  evaluatePaletteCompliance,
+  parseImageDimensions,
+  samplePngDominantColors
+} from "./imageAnalyzer.js";
+import { scanAdCopy } from "./copyScanner.js";
+
+/**
+ * Runs full deterministic Brand & Legal compliance audit on a creative.
+ */
+export function auditCreative({
+  buffer = null,
+  adCopy = "",
+  channel = "instagram",
+  rules = DEFAULT_BRAND_RULES,
+  sampledColorsOverride = null
+}) {
+  const findings = [];
+  const dims = buffer ? parseImageDimensions(buffer) : null;
+  const targetSpec = rules.channelSpecs?.[channel.toLowerCase()] || null;
+
+  // 1. Dimension & Aspect Ratio check
+  if (dims && targetSpec) {
+    if (dims.width === targetSpec.width && dims.height === targetSpec.height) {
+      findings.push({
+        status: "pass",
+        category: "dimensions",
+        message: `Dimensions ${dims.width}×${dims.height} (${dims.format}) match ${channel} spec.`
+      });
+    } else {
+      const targetRatio = targetSpec.width / targetSpec.height;
+      const actualRatio = dims.width / dims.height;
+      const ratioDiff = Math.abs(targetRatio - actualRatio);
+      findings.push({
+        status: ratioDiff < 0.08 ? "warn" : "fail",
+        category: "dimensions",
+        message: `Image is ${dims.width}×${dims.height}; ${channel} spec requires ${targetSpec.width}×${targetSpec.height}.`,
+        detail: ratioDiff < 0.08 ? "Aspect ratio matches, but resolution differs." : "Incorrect aspect ratio for target channel."
+      });
+    }
+  } else if (!dims) {
+    findings.push({
+      status: "warn",
+      category: "dimensions",
+      message: "No binary PNG/JPEG attached yet to verify pixel dimensions."
+    });
+  }
+
+  // 2. Dominant Brand Color & Contrast check
+  const dominantColors =
+    sampledColorsOverride || (buffer ? samplePngDominantColors(buffer, 4) : []);
+
+  if (dominantColors.length > 0) {
+    const { offBrandColors } = evaluatePaletteCompliance(
+      dominantColors,
+      rules.approvedHexColors,
+      rules.maxColorDistance ?? 55
+    );
+
+    if (offBrandColors.length === 0) {
+      findings.push({
+        status: "pass",
+        category: "color",
+        message: `All sampled colors (${dominantColors.join(", ")}) match approved brand palette.`
+      });
+    } else {
+      const first = offBrandColors[0];
+      findings.push({
+        status: "fail",
+        category: "color",
+        message: `Off-brand color ${first.sampled} detected (nearest brand color: ${first.nearestApproved}, distance ${first.distance}).`,
+        detail: `${offBrandColors.length} sampled color(s) exceed brand palette tolerance.`
+      });
+    }
+
+    if (dominantColors.length >= 2) {
+      const ratio = contrastRatio(dominantColors[0], dominantColors[1]);
+      if (ratio < 3.0) {
+        findings.push({
+          status: "warn",
+          category: "contrast",
+          message: `Low contrast (${ratio}:1) between primary colors ${dominantColors[0]} and ${dominantColors[1]}.`,
+          detail: "WCAG AA recommends at least 4.5:1 for normal text or 3:1 for large display graphics."
+        });
+      } else {
+        findings.push({
+          status: "pass",
+          category: "contrast",
+          message: `Color contrast ratio ${ratio}:1 meets legibility threshold.`
+        });
+      }
+    }
+  }
+
+  // 3. Ad Copy & Legal Disclaimer check
+  findings.push(...scanAdCopy(adCopy, rules));
+
+  // Score calculation
+  let score = 100;
+  for (const f of findings) {
+    if (f.status === "fail") score -= 25;
+    else if (f.status === "warn") score -= 10;
+  }
+  score = Math.max(0, Math.min(100, score));
+
+  const passed = !findings.some((f) => f.status === "fail");
+
+  return {
+    passed,
+    score,
+    dimensions: dims,
+    dominantColors,
+    findings
+  };
+}
