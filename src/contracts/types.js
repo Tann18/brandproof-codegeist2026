@@ -5,6 +5,7 @@
  * @typedef {Object} BrandRules
  * @property {string[]} approvedHexColors - Approved brand hex palette (e.g. ["#0052CC", "#0747A6", "#FFFFFF"])
  * @property {number} maxColorDistance - Max Euclidean RGB distance allowed before flagging off-brand color
+ * @property {number} minimumContrastRatio - Minimum supported contrast ratio checked by the audit engine
  * @property {Record<string, { width: number, height: number }>} channelSpecs - Target pixel dimensions per channel
  * @property {string[]} bannedPhrases - Case-insensitive phrases prohibited in ad copy
  * @property {string[]} requiredDisclaimers - Disclaimers required when promotional claims appear
@@ -47,6 +48,7 @@
 export const DEFAULT_BRAND_RULES = {
   approvedHexColors: ["#0052CC", "#0747A6", "#FFFFFF", "#172B4D", "#00875A", "#FFAB00"],
   maxColorDistance: 55,
+  minimumContrastRatio: 3.0,
   channelSpecs: {
     instagram: { width: 1080, height: 1080 },
     linkedin: { width: 1200, height: 628 },

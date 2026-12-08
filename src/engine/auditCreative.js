@@ -77,18 +77,19 @@ export function auditCreative({
 
     if (dominantColors.length >= 2) {
       const ratio = contrastRatio(dominantColors[0], dominantColors[1]);
-      if (ratio < 3.0) {
+      const minimumContrastRatio = rules.minimumContrastRatio ?? 3.0;
+      if (ratio < minimumContrastRatio) {
         findings.push({
           status: "warn",
           category: "contrast",
-          message: `Low contrast (${ratio}:1) between primary colors ${dominantColors[0]} and ${dominantColors[1]}.`,
-          detail: "WCAG AA recommends at least 4.5:1 for normal text or 3:1 for large display graphics."
+          message: `Low contrast (${ratio}:1) between primary colors ${dominantColors[0]} and ${dominantColors[1]}; the rulebook requires ${minimumContrastRatio}:1.`,
+          detail: "Increase the contrast between the primary colors to meet the configured minimum."
         });
       } else {
         findings.push({
           status: "pass",
           category: "contrast",
-          message: `Color contrast ratio ${ratio}:1 meets legibility threshold.`
+          message: `Color contrast ratio ${ratio}:1 meets the ${minimumContrastRatio}:1 rulebook threshold.`
         });
       }
     }
