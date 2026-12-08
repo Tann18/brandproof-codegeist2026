@@ -3,15 +3,7 @@ app:
     name: nodejs22.x
     memoryMB: 256
     architecture: arm64
-  id: ari:cloud:ecosystem::app/REPLACE_WITH_FORGE_REGISTER_ID
-  rovo:
-    tag: brndprf
-    description: "Visual creative proofing, brand compliance, and approved asset hub for Jira & Confluence."
-    keywords:
-      - brand-compliance
-      - creative-proofing
-      - marketing-ops
-      - rovo-mcp
+  id: ari:cloud:ecosystem::app/c9089565-21f7-4fe3-8c41-cf0e5f7230ce
 
 modules:
   sql:
@@ -34,7 +26,7 @@ modules:
       title: BrandProof Campaign Gallery
       icon: https://developer.atlassian.com/platform/forge/images/icons/project-page-icon.svg
 
-  confluence:macro:
+  macro:
     - key: brandproof-approved-library
       resource: confluence-macro
       resolver:
@@ -51,11 +43,13 @@ modules:
   rovo:agent:
     - key: brandproof-agent
       name: BrandProof Copilot
-      description: "Checks campaign creatives against Confluence brand & legal rules and tracks approvals."
+      description: "Checks campaign creatives against Confluence brand & legal rules
+        and tracks approvals."
       prompt: >
-        You are BrandProof Copilot, an assistant for Marketing, Design, and Legal teams.
-        Use your actions to check creative compliance, list blocked or approved assets,
-        and summarize pending visual feedback pins. Always cite exact rule violations.
+        You are BrandProof Copilot, an assistant for Marketing, Design, and
+        Legal teams. Use your actions to check creative compliance, list blocked
+        or approved assets, and summarize pending visual feedback pins. Always
+        cite exact rule violations.
       actions:
         - check-creative-compliance
         - list-approved-assets
@@ -74,7 +68,8 @@ modules:
       name: Check Creative Compliance
       function: rovo-action-handler
       actionVerb: GET
-      description: "Audits ad copy and creative status against Confluence Brand & Legal guidelines."
+      description: "Audits ad copy and creative status against Confluence Brand &
+        Legal guidelines."
       inputs:
         issueKey:
           title: Jira Issue Key
