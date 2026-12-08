@@ -3,6 +3,7 @@ import { invoke, view } from "@forge/bridge";
 import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import CampaignGallery from "./components/CampaignGallery.jsx";
+import VersionComparison from "./components/VersionComparison.jsx";
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -12,6 +13,7 @@ export default function App() {
   const [bundle, setBundle] = useState(null);
   const [gallery, setGallery] = useState([]);
   const [selectedVersion, setSelectedVersion] = useState(null);
+  const [compareMode, setCompareMode] = useState(false);
 
   // Upload form state
   const [title, setTitle] = useState("Campaign Banner");
@@ -225,12 +227,24 @@ export default function App() {
             <button
               key={v.id}
               type="button"
-              className={`btn ${activeCreative?.versionNum === v.versionNum ? "btn-primary" : ""}`}
-              onClick={() => setSelectedVersion(v.versionNum)}
+              className={`btn ${!compareMode && activeCreative?.versionNum === v.versionNum ? "btn-primary" : ""}`}
+              onClick={() => {
+                setCompareMode(false);
+                setSelectedVersion(v.versionNum);
+              }}
             >
               v{v.versionNum}
             </button>
           ))}
+          {versions.length >= 2 && (
+            <button
+              type="button"
+              className={`btn ${compareMode ? "btn-primary" : ""}`}
+              onClick={() => setCompareMode((prev) => !prev)}
+            >
+              Compare Versions
+            </button>
+          )}
           <button type="button" className="btn" onClick={handleSeedDemo} disabled={seeding}>
             {seeding ? "Seeding..." : "Load Demo Data"}
           </button>
@@ -253,6 +267,8 @@ export default function App() {
             {seeding ? "Seeding..." : "1-Click Seed Demo Workspace"}
           </button>
         </div>
+      ) : compareMode && versions.length >= 2 ? (
+        <VersionComparison versions={versions} pins={bundle?.pins || []} />
       ) : (
         <div className="grid-main">
           <div>
