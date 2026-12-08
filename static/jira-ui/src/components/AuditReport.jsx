@@ -1,26 +1,53 @@
 import React from "react";
 
+const CATEGORY_LABELS = {
+  dimensions: "Size & Ratio",
+  color: "Brand Palette",
+  contrast: "Contrast",
+  copy: "Ad Copy",
+  disclaimer: "Legal"
+};
+
+const STATUS_ICON = {
+  fail: "✕",
+  warn: "!",
+  pass: "✓"
+};
+
 export default function AuditReport({ creative, brandRules }) {
   const audit = creative?.auditResult || {};
   const score = Number(audit.score ?? 0);
   const pillClass = score >= 85 ? "pill-green" : score >= 60 ? "pill-amber" : "pill-red";
 
+  const findings = [...(audit.findings || [])].sort((a, b) => {
+    const order = { fail: 0, warn: 1, pass: 2 };
+    return (order[a.status] ?? 3) - (order[b.status] ?? 3);
+  });
+
+  const issueCount = findings.filter((f) => f.status !== "pass").length;
+
   return (
     <div className="card">
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-        <h3 className="card-title" style={{ margin: 0 }}>Automated Brand &amp; Legal Audit</h3>
-        <span className={`pill ${pillClass}`}>{score}/100</span>
-      </div>
-
-      <div className="muted" style={{ marginBottom: 8 }}>
-        Rulebook: <strong>{brandRules?.sourcePageTitle || "Brand Guidelines"}</strong> · Channel:{" "}
-        <strong>{creative.channel}</strong>
-        {audit.dimensions ? ` · ${audit.dimensions.width}×${audit.dimensions.height} ${audit.dimensions.format}` : ""}
+      <div className="audit-header">
+        <div>
+          <h3 className="card-title" style={{ margin: 0 }}>Compliance Check</h3>
+          <div className="muted" style={{ marginTop: 2 }}>
+            {creative.channel}
+            {audit.dimensions ? ` · ${audit.dimensions.width}×${audit.dimensions.height}` : ""}
+            {brandRules?.sourcePageTitle ? ` · ${brandRules.sourcePageTitle}` : ""}
+          </div>
+        </div>
+        <div style={{ textAlign: "right" }}>
+          <span className={`pill ${pillClass}`}>{score}/100</span>
+          <div className="muted" style={{ marginTop: 2 }}>
+            {issueCount === 0 ? "All checks passed" : `${issueCount} issue${issueCount > 1 ? "s" : ""} found`}
+          </div>
+        </div>
       </div>
 
       {audit.dominantColors?.length > 0 && (
-        <div>
-          <div className="muted">Sampled Creative Colors:</div>
+        <div className="swatches-row">
+          <span className="muted">Detected colors:</span>
           <div className="swatches">
             {audit.dominantColors.map((hex) => (
               <span key={hex} className="swatch">
@@ -32,11 +59,19 @@ export default function AuditReport({ creative, brandRules }) {
         </div>
       )}
 
-      <div>
-        {(audit.findings || []).map((f, idx) => (
-          <div key={idx} className={`finding ${f.status}`}>
-            <strong>[{f.category.toUpperCase()}]</strong> {f.message}
-            {f.detail && <div className="muted" style={{ marginTop: 2 }}>{f.detail}</div>}
+      <div className="audit-list">
+        {findings.map((f, idx) => (
+          <div key={idx} className={`audit-row ${f.status}`}>
+            <span className={`status-dot ${f.status}`} aria-hidden="true">
+              {STATUS_ICON[f.status] || "•"}
+            </span>
+            <div className="audit-row-body">
+              <div className="audit-row-top">
+                <span className="audit-cat">{CATEGORY_LABELS[f.category] || f.category}</span>
+                <span className="audit-msg">{f.message}</span>
+              </div>
+              {f.detail && <div className="audit-detail">{f.detail}</div>}
+            </div>
           </div>
         ))}
       </div>

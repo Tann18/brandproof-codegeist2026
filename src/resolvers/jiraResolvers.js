@@ -171,11 +171,12 @@ resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
     sampledColorsOverride: ["#FF00AA", "#FFFFFF"]
   });
   failingAudit.dimensions = { width: 800, height: 600, format: "PNG" };
+  failingAudit.findings = failingAudit.findings.filter((f) => f.category !== "dimensions");
   failingAudit.findings.unshift({
     status: "fail",
     category: "dimensions",
-    message: "Image is 800×600; instagram spec requires 1080×1080.",
-    detail: "Incorrect aspect ratio for target channel."
+    message: "800×600 px — Instagram requires 1080×1080 px.",
+    detail: "Resize canvas to 1:1 square before publishing."
   });
   failingAudit.passed = false;
   failingAudit.score = 25;

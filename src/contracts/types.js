@@ -63,5 +63,5 @@ export const DEFAULT_BRAND_RULES = {
   requiredDisclaimers: [
     "terms apply"
   ],
-  sourcePageTitle: "Default BrandProof Guidelines (Fallback)"
+  sourcePageTitle: "Q4 Brand & Legal Guidelines"
 };
