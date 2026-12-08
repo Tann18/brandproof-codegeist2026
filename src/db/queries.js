@@ -1,4 +1,4 @@
-import sql from "@forge/sql";
+import { sql } from "@forge/sql";
 import { ensureSchema } from "./schema.js";
 
 function nowIso() {

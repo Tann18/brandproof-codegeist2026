@@ -7,6 +7,7 @@ import CampaignGallery from "./components/CampaignGallery.jsx";
 export default function App() {
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [errorMsg, setErrorMsg] = useState(null);
   const [moduleType, setModuleType] = useState("jira:issuePanel");
   const [bundle, setBundle] = useState(null);
   const [gallery, setGallery] = useState([]);
@@ -22,6 +23,7 @@ export default function App() {
 
   const loadData = async () => {
     setLoading(true);
+    setErrorMsg(null);
     try {
       const ctx = await view.getContext();
       const type = ctx?.extension?.type || "jira:issuePanel";
@@ -37,6 +39,8 @@ export default function App() {
           setSelectedVersion(res.versions[0].versionNum);
         }
       }
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
     } finally {
       setLoading(false);
     }
@@ -48,9 +52,12 @@ export default function App() {
 
   const handleSeedDemo = async () => {
     setSeeding(true);
+    setErrorMsg(null);
     try {
       await invoke("seedDemoWorkspace", {});
       await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
     } finally {
       setSeeding(false);
     }
@@ -144,6 +151,12 @@ export default function App() {
           </button>
         </div>
       </div>
+
+      {errorMsg && (
+        <div className="finding fail" style={{ marginBottom: 10 }}>
+          <strong>Error:</strong> {errorMsg}
+        </div>
+      )}
 
       {!activeCreative ? (
         <div className="card">

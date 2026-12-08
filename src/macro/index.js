@@ -1,4 +1,5 @@
-import Resolver from "@forge/resolver";
+import ResolverPkg from "@forge/resolver";
+const Resolver = ResolverPkg.default || ResolverPkg;
 import { listCampaignCreatives } from "../db/queries.js";
 
 const macroResolver = new Resolver();

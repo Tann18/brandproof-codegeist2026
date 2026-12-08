@@ -1,4 +1,4 @@
-import sql from "@forge/sql";
+import { sql } from "@forge/sql";
 
 let schemaInitialized = false;
 

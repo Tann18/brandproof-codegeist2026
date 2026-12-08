@@ -1,4 +1,5 @@
-import Resolver from "@forge/resolver";
+import ResolverPkg from "@forge/resolver";
+const Resolver = ResolverPkg.default || ResolverPkg;
 import api, { route } from "@forge/api";
 import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
