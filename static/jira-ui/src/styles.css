@@ -346,6 +346,11 @@ body {
   border-radius: 6px;
   overflow: hidden;
 }
+.swipe-layer {
+  position: absolute;
+  inset: 0;
+  background: #091e42;
+}
 .swipe-img {
   position: absolute;
   inset: 0;

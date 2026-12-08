@@ -132,12 +132,12 @@ export default function VersionComparison({ versions, pins }) {
               <img className="swipe-img" src={right.imageDataUrl} alt={`v${right.versionNum}`} />
             )}
             {left.imageDataUrl && (
-              <img
-                className="swipe-img"
-                src={left.imageDataUrl}
-                alt={`v${left.versionNum}`}
+              <div
+                className="swipe-layer"
                 style={{ clipPath: `inset(0 ${100 - sliderPos}% 0 0)` }}
-              />
+              >
+                <img className="swipe-img" src={left.imageDataUrl} alt={`v${left.versionNum}`} />
+              </div>
             )}
             <div className="swipe-divider" style={{ left: `${sliderPos}%` }} />
             <span className="swipe-label swipe-label-left">v{left.versionNum} ({leftScore}/100)</span>
