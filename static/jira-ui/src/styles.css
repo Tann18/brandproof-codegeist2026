@@ -251,3 +251,31 @@ body {
 }
 .gallery-body { padding: 10px; }
 .muted { color: var(--muted); font-size: 11px; }
+
+.upload-zone {
+  border: 2px dashed #c1c7d0;
+  border-radius: 6px;
+  padding: 12px;
+  text-align: center;
+  background: #fafbfc;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+}
+.upload-zone:hover,
+.upload-zone.dragging {
+  border-color: var(--blue);
+  background: #f4f8ff;
+}
+.upload-preview {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+.upload-preview img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+}

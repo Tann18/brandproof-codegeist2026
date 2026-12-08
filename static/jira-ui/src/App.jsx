@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke, view } from "@forge/bridge";
 import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
@@ -22,6 +22,8 @@ export default function App() {
   const [clientColors, setClientColors] = useState(null);
   const [filename, setFilename] = useState("");
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -65,8 +67,7 @@ export default function App() {
     }
   };
 
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
+  const processFile = (file) => {
     if (!file) return;
     setFilename(file.name);
     const reader = new FileReader();
@@ -86,7 +87,6 @@ export default function App() {
         const ctx = canvas.getContext("2d");
         ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-        // Sample 24x24 grid for dominant colors
         const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         const counts = new Map();
         const stepX = Math.max(1, Math.floor(canvas.width / 24));
@@ -114,6 +114,24 @@ export default function App() {
       img.src = rawUrl;
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleFileChange = (e) => {
+    processFile(e.target.files?.[0]);
+  };
+
+  const handleDrop = (e) => {
+    e.preventDefault();
+    setDragging(false);
+    processFile(e.dataTransfer.files?.[0]);
+  };
+
+  const clearSelectedFile = () => {
+    setImageDataUrl(null);
+    setClientDimensions(null);
+    setClientColors(null);
+    setFilename("");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
   const handleUploadAudit = async (e) => {
@@ -299,7 +317,56 @@ export default function App() {
               </div>
               <div className="form-row">
                 <label>Creative Image (PNG / JPEG)</label>
-                <input type="file" accept="image/png,image/jpeg" onChange={handleFileChange} />
+                <div
+                  className={`upload-zone ${dragging ? "dragging" : ""}`}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragging(true);
+                  }}
+                  onDragLeave={() => setDragging(false)}
+                  onDrop={handleDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg"
+                    onChange={handleFileChange}
+                    style={{ display: "none" }}
+                  />
+                  {imageDataUrl ? (
+                    <div className="upload-preview">
+                      <img src={imageDataUrl} alt="Preview" />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div style={{ fontWeight: 700, fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }}>
+                          {filename}
+                        </div>
+                        {clientDimensions && (
+                          <div className="muted">
+                            {clientDimensions.width}×{clientDimensions.height} {clientDimensions.format}
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          clearSelectedFile();
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div style={{ fontWeight: 600, color: "#0052cc" }}>
+                        Click to upload or drag &amp; drop
+                      </div>
+                      <div className="muted">Supports PNG or JPEG (any size)</div>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
             <div>
