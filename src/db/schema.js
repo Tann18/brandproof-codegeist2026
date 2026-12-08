@@ -55,7 +55,7 @@ export async function ensureSchema() {
   ];
 
   for (const stmt of statements) {
-    await sql.prepare(stmt).execute();
+    await sql.executeDDL(stmt);
   }
 
   schemaInitialized = true;
