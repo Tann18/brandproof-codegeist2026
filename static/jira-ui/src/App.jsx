@@ -222,30 +222,45 @@ export default function App() {
         <div className="brand-title">
           BrandProof Studio <span className="pill pill-blue">{bundle?.issueKey}</span>
         </div>
-        <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-          {versions.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={`btn ${!compareMode && activeCreative?.versionNum === v.versionNum ? "btn-primary" : ""}`}
-              onClick={() => {
-                setCompareMode(false);
-                setSelectedVersion(v.versionNum);
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+          {versions.length > 0 && (
+            <select
+              className="select"
+              style={{ width: "auto", minWidth: 160 }}
+              value={compareMode ? "compare" : activeCreative?.versionNum || versions[0].versionNum}
+              onChange={(e) => {
+                if (e.target.value === "compare") {
+                  setCompareMode(true);
+                } else {
+                  setCompareMode(false);
+                  setSelectedVersion(Number(e.target.value));
+                }
               }}
             >
-              v{v.versionNum}
-            </button>
-          ))}
+              {versions.map((v) => (
+                <option key={v.id} value={v.versionNum}>
+                  v{v.versionNum} · {v.title} ({v.auditResult?.score ?? 0}/100)
+                </option>
+              ))}
+            </select>
+          )}
           {versions.length >= 2 && (
             <button
               type="button"
               className={`btn ${compareMode ? "btn-primary" : ""}`}
               onClick={() => setCompareMode((prev) => !prev)}
             >
-              Compare Versions
+              {compareMode ? "Back to Review" : "Compare Versions"}
             </button>
           )}
-          <button type="button" className="btn" onClick={handleSeedDemo} disabled={seeding}>
+          <span style={{ width: 1, height: 20, background: "#dfe1e6" }} />
+          <button
+            type="button"
+            className="btn"
+            style={{ background: "#f4f5f7" }}
+            onClick={handleSeedDemo}
+            disabled={seeding}
+          >
             {seeding ? "Seeding..." : "Load Demo Data"}
           </button>
         </div>
