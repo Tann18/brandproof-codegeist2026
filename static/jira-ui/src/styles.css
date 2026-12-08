@@ -64,8 +64,26 @@ body {
 .btn:hover { background: var(--surface); }
 .btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .btn-primary { background: var(--blue); border-color: var(--blue); color: #ffffff; }
-.btn-primary:hover { background: var(--blue-hover); }
+.btn-primary:hover { background: var(--blue-hover); border-color: var(--blue-hover); color: #ffffff; }
 .btn-success { background: #00875a; border-color: #00875a; color: #ffffff; }
+.btn-success:hover { background: #006644; border-color: #006644; color: #ffffff; }
+.btn-danger { background: #de350b; border-color: #de350b; color: #ffffff; }
+.btn-danger:hover { background: #bf2600; border-color: #bf2600; color: #ffffff; }
+
+.confirm-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: #fffae6;
+  border: 1px solid #ffe380;
+  border-radius: 5px;
+  font-size: 12px;
+  color: #172b4d;
+}
 
 .grid-main {
   display: grid;

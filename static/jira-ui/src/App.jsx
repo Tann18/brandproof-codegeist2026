@@ -23,6 +23,7 @@ export default function App() {
   const [filename, setFilename] = useState("");
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [confirmRevokeRole, setConfirmRevokeRole] = useState(null);
   const fileInputRef = useRef(null);
 
   const loadData = async () => {
@@ -265,28 +266,67 @@ export default function App() {
           <div>
             <AuditReport creative={activeCreative} brandRules={bundle?.brandRules} />
 
-            <div className="card">
+            <div className="card" style={{ background: "#f7f8fa" }}>
               <h3 className="card-title">Dual Sign-Off Gate (v{activeCreative.versionNum})</h3>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 8 }}>
                 <button
                   type="button"
                   className={`btn ${gate.brandApproved ? "btn-success" : ""}`}
-                  onClick={() =>
-                    handleSetApproval("brand", !gate.brandApproved, activeCreative.versionNum)
-                  }
+                  onClick={() => {
+                    if (gate.brandApproved) {
+                      setConfirmRevokeRole("brand");
+                    } else {
+                      setConfirmRevokeRole(null);
+                      handleSetApproval("brand", true, activeCreative.versionNum);
+                    }
+                  }}
                 >
                   {gate.brandApproved ? `✓ Brand Approved (${gate.brandApprovedBy})` : "Approve Brand"}
                 </button>
                 <button
                   type="button"
                   className={`btn ${gate.legalApproved ? "btn-success" : ""}`}
-                  onClick={() =>
-                    handleSetApproval("legal", !gate.legalApproved, activeCreative.versionNum)
-                  }
+                  onClick={() => {
+                    if (gate.legalApproved) {
+                      setConfirmRevokeRole("legal");
+                    } else {
+                      setConfirmRevokeRole(null);
+                      handleSetApproval("legal", true, activeCreative.versionNum);
+                    }
+                  }}
                 >
                   {gate.legalApproved ? `✓ Legal Approved (${gate.legalApprovedBy})` : "Approve Legal"}
                 </button>
               </div>
+
+              {confirmRevokeRole && (
+                <div className="confirm-bar">
+                  <span>
+                    Revoke <strong>{confirmRevokeRole === "brand" ? "Brand" : "Legal"}</strong> approval?
+                  </span>
+                  <div style={{ display: "flex", gap: 6 }}>
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={() => {
+                        const role = confirmRevokeRole;
+                        setConfirmRevokeRole(null);
+                        handleSetApproval(role, false, activeCreative.versionNum);
+                      }}
+                    >
+                      Yes, Revoke
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => setConfirmRevokeRole(null)}
+                    >
+                      Keep Approved
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div style={{ fontSize: 12, fontWeight: 600, color: "#42526e" }}>
                 {gate.brandApproved && gate.legalApproved
                   ? "Final Approved — Synced to Confluence Library"
