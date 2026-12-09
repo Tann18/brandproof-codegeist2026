@@ -21,6 +21,10 @@ function decodeHtmlEntities(value) {
     lt: "<",
     nbsp: " ",
     quot: '"',
+    ldquo: "“",
+    rdquo: "”",
+    lsquo: "‘",
+    rsquo: "’",
     mdash: "—",
     ndash: "–",
     hellip: "…"

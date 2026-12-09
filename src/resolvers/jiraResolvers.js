@@ -93,6 +93,7 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
 
   const buffer = decodeBase64DataUrl(imageDataUrl);
   const rules = await getActiveBrandRules();
+  console.log("[BrandProof] Audit rules:", JSON.stringify({ source: rules.sourcePageTitle, bannedPhrases: rules.bannedPhrases, adCopy }));
   const auditResult = auditCreative({
     buffer: clientDimensions ? null : buffer,
     adCopy,
