@@ -33,17 +33,20 @@ export default function App() {
   const fileInputRef = useRef(null);
   const versionMenuRef = useRef(null);
 
-  const loadData = async ({ silent = false } = {}) => {
+  const loadData = async ({ silent = false, forceSelectVersion = null } = {}) => {
     if (!silent) setLoading(true);
     setErrorMsg(null);
     try {
-      const ctx = await view.getContext();
-      if (ctx.moduleKey === "brandproof-approved-library") {
-        setModuleType("approved-assets-macro");
-        return;
+      let type = moduleType;
+      if (!silent) {
+        const ctx = await view.getContext();
+        if (ctx.moduleKey === "brandproof-approved-library") {
+          setModuleType("approved-assets-macro");
+          return;
+        }
+        type = ctx?.extension?.type || "jira:issuePanel";
+        setModuleType(type);
       }
-      const type = ctx?.extension?.type || "jira:issuePanel";
-      setModuleType(type);
 
       if (type === "jira:projectPage") {
         const res = await invoke("getCampaignGallery", {});
@@ -51,7 +54,9 @@ export default function App() {
       } else {
         const res = await invoke("getIssueBundle", {});
         setBundle(res);
-        if (res.versions?.length > 0) {
+        if (forceSelectVersion !== null) {
+          setSelectedVersion(forceSelectVersion);
+        } else if (res.versions?.length > 0) {
           setSelectedVersion((prev) =>
             res.versions.some((v) => v.versionNum === prev) ? prev : res.versions[0].versionNum
           );
@@ -178,7 +183,7 @@ export default function App() {
     setUploading(true);
     setErrorMsg(null);
     try {
-      await invoke("auditAndSaveCreative", {
+      const saved = await invoke("auditAndSaveCreative", {
         title,
         channel,
         adCopy,
@@ -193,7 +198,8 @@ export default function App() {
       setClientColors(null);
       setFilename("");
       if (fileInputRef.current) fileInputRef.current.value = "";
-      await loadData({ silent: true });
+      setCompareMode(false);
+      await loadData({ silent: true, forceSelectVersion: saved?.versionNum ?? null });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     } finally {
