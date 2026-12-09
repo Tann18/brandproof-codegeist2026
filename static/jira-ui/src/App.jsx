@@ -4,6 +4,7 @@ import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import CampaignGallery from "./components/CampaignGallery.jsx";
 import VersionComparison from "./components/VersionComparison.jsx";
+import { getApprovalUiState } from "../../../src/engine/approvalGate.js";
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -215,6 +216,12 @@ export default function App() {
   const activeCreative =
     versions.find((v) => v.versionNum === selectedVersion) || versions[0] || null;
   const gate = bundle?.approvalGate || {};
+  const latestCreativeVersion = versions[0]?.versionNum || 0;
+  const approvalUiState = getApprovalUiState({
+    selectedVersion: activeCreative?.versionNum,
+    latestVersion: latestCreativeVersion,
+    gateVersion: gate.version
+  });
 
   return (
     <div className="app-shell">
@@ -303,6 +310,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`btn ${gate.brandApproved ? "btn-success" : ""}`}
+                  disabled={!approvalUiState.canApprove}
                   onClick={() => {
                     if (gate.brandApproved) {
                       setConfirmRevokeRole("brand");
@@ -317,6 +325,7 @@ export default function App() {
                 <button
                   type="button"
                   className={`btn ${gate.legalApproved ? "btn-success" : ""}`}
+                  disabled={!approvalUiState.canApprove}
                   onClick={() => {
                     if (gate.legalApproved) {
                       setConfirmRevokeRole("legal");
@@ -330,7 +339,7 @@ export default function App() {
                 </button>
               </div>
 
-              {((confirmRevokeRole === "brand" && gate.brandApproved) ||
+              {approvalUiState.canApprove && ((confirmRevokeRole === "brand" && gate.brandApproved) ||
                 (confirmRevokeRole === "legal" && gate.legalApproved)) && (
                 <div className="confirm-bar">
                   <span>
@@ -359,7 +368,19 @@ export default function App() {
                 </div>
               )}
 
-              <div style={{ fontSize: 12, fontWeight: 600, color: "#42526e" }}>
+              {!approvalUiState.canApprove && (
+                <div className="finding warn" role="status">
+                  {approvalUiState.message}
+                </div>
+              )}
+              <div
+                style={{
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: "#42526e",
+                  display: approvalUiState.canApprove ? undefined : "none"
+                }}
+              >
                 {gate.brandApproved && gate.legalApproved
                   ? "Final Approved — Synced to Confluence Library"
                   : gate.brandApproved

@@ -1,5 +1,6 @@
 import { sql } from "@forge/sql";
 import { ensureSchema } from "./schema.js";
+import { isApprovalVersionCurrent, shouldResetApprovalGate } from "../engine/approvalGate.js";
 
 function nowIso() {
   return new Date().toISOString();
@@ -82,6 +83,21 @@ export async function getCreativeVersions(issueKey) {
     auditResult: JSON.parse(row.audit_json || "{}"),
     createdAt: row.created_at
   }));
+}
+
+export async function getLatestCreativeVersion(issueKey) {
+  await ensureSchema();
+  const res = await sql
+    .prepare(
+      `SELECT version_num, created_at
+       FROM creative_versions WHERE issue_key = ? ORDER BY version_num DESC LIMIT 1`
+    )
+    .bindParams(issueKey)
+    .execute();
+
+  const row = res.rows?.[0];
+  if (!row) return null;
+  return { versionNum: Number(row.version_num), createdAt: row.created_at };
 }
 
 export async function getPinsForIssue(issueKey, versionNum = null) {
@@ -182,6 +198,17 @@ export async function getApprovalGate(issueKey) {
 export async function setApprovalRole({ issueKey, version = 1, role, approved, actor }) {
   await ensureSchema();
   const current = await getApprovalGate(issueKey);
+  const latestCreative = await getLatestCreativeVersion(issueKey);
+  if (
+    !isApprovalVersionCurrent({
+      requestedVersion: version,
+      gateVersion: current.version,
+      latestCreativeVersion: latestCreative?.versionNum
+    })
+  ) {
+    throw new Error("Approvals can only be changed for the latest audited creative version.");
+  }
+
   const next = {
     version,
     brandApproved: role === "brand" ? Boolean(approved) : current.brandApproved,
@@ -218,8 +245,44 @@ export async function setApprovalRole({ issueKey, version = 1, role, approved, a
   return { issueKey, ...next };
 }
 
-export async function resetApprovalsForNewVersion(issueKey, newVersion, actor = "System") {
+export async function hasProcessedAttachmentEvent(issueKey, eventId) {
+  if (!eventId) return false;
   await ensureSchema();
+  const prefix = `Jira attachment event ${eventId}:`;
+  const res = await sql
+    .prepare(
+      `SELECT id FROM audit_history
+       WHERE issue_key = ?
+         AND action IN ('APPROVALS_RESET', 'ATTACHMENT_CHANGE_HANDLED')
+         AND LEFT(details, ?) = ?
+       LIMIT 1`
+    )
+    .bindParams(issueKey, prefix.length, prefix)
+    .execute();
+  return Boolean(res.rows?.length);
+}
+
+export async function recordAttachmentChangeHandled({ issueKey, eventId, actor, outcome }) {
+  if (!eventId) return false;
+  await logAuditEvent({
+    issueKey,
+    actor,
+    action: "ATTACHMENT_CHANGE_HANDLED",
+    details: `Jira attachment event ${eventId}: ${outcome}`
+  });
+  return true;
+}
+
+export async function resetApprovalsForNewVersion(issueKey, newVersion, actor = "System", eventDetails = null) {
+  await ensureSchema();
+  const targetVersion = Number(newVersion);
+  if (!Number.isInteger(targetVersion) || targetVersion < 1) {
+    throw new Error("A creative version must be a positive integer before approvals can be reset.");
+  }
+
+  const current = await getApprovalGate(issueKey);
+  if (!shouldResetApprovalGate(current, targetVersion)) return false;
+
   const updatedAt = nowIso();
   await sql
     .prepare(
@@ -227,15 +290,16 @@ export async function resetApprovalsForNewVersion(issueKey, newVersion, actor = 
       (issue_key, version_num, brand_approved, brand_approved_by, legal_approved, legal_approved_by, updated_at)
       VALUES (?, ?, 0, NULL, 0, NULL, ?)`
     )
-    .bindParams(issueKey, newVersion, updatedAt)
+    .bindParams(issueKey, targetVersion, updatedAt)
     .execute();
 
   await logAuditEvent({
     issueKey,
     actor,
     action: "APPROVALS_RESET",
-    details: `Reset Brand & Legal approvals for new creative v${newVersion}`
+    details: eventDetails || `Reset Brand & Legal approvals for new creative v${targetVersion}`
   });
+  return true;
 }
 
 export async function listCampaignCreatives(projectKey = null) {
