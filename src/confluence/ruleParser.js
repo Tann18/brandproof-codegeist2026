@@ -159,9 +159,8 @@ function parseDimensions(section) {
 function cleanListItem(value) {
   return value
     .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "")
-    .replace(/^(?:&ldquo;|“|”|&quot;|")/i, "")
-    .replace(/(?:&ldquo;|“|”|&quot;|")$/i, "")
-    .replace(/^['‘]|['’]$/g, "")
+    .trim()
+    .replace(/^[\s"'“”‘’]+|[\s"'“”‘’]+$/g, "")
     .trim();
 }
 
