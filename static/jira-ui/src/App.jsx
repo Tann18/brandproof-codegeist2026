@@ -3,6 +3,7 @@ import { invoke, view } from "@forge/bridge";
 import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import CampaignGallery from "./components/CampaignGallery.jsx";
+import ApprovedAssetsGallery from "./components/ApprovedAssetsGallery.jsx";
 import VersionComparison from "./components/VersionComparison.jsx";
 import { getApprovalUiState } from "../../../src/engine/approvalGate.js";
 
@@ -34,6 +35,10 @@ export default function App() {
     setErrorMsg(null);
     try {
       const ctx = await view.getContext();
+      if (ctx.moduleKey === "brandproof-approved-library") {
+        setModuleType("approved-assets-macro");
+        return;
+      }
       const type = ctx?.extension?.type || "jira:issuePanel";
       setModuleType(type);
 
@@ -196,8 +201,10 @@ export default function App() {
   };
 
   if (loading) {
-    return <div className="app-shell">Loading BrandProof Studio...</div>;
+    return <div className="app-shell" role="status">Loading BrandProof…</div>;
   }
+
+  if (moduleType === "approved-assets-macro") return <ApprovedAssetsGallery />;
 
   if (moduleType === "jira:projectPage") {
     return (

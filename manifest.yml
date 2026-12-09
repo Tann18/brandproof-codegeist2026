@@ -4,6 +4,11 @@ app:
     memoryMB: 256
     architecture: arm64
   id: ari:cloud:ecosystem::app/c9089565-21f7-4fe3-8c41-cf0e5f7230ce
+  compatibility:
+    jira:
+      required: true
+    confluence:
+      required: false
 
 modules:
   sql:
@@ -28,7 +33,7 @@ modules:
 
   macro:
     - key: brandproof-approved-library
-      resource: confluence-macro
+      resource: jira-ui
       resolver:
         function: macro-resolver
       title: BrandProof Approved Assets
@@ -117,8 +122,6 @@ modules:
 resources:
   - key: jira-ui
     path: static/jira-ui/dist
-  - key: confluence-macro
-    path: static/confluence-macro
 
 permissions:
   scopes:
