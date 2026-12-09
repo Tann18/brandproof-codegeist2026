@@ -8,6 +8,15 @@ const PROMO_CLAIM_PATTERNS = [
   /\blimited\s+time\b/i
 ];
 
+function normalizeForMatch(value) {
+  return String(value || "")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
 /**
  * Deterministically scans ad copy against Confluence Brand & Legal rules.
  */
@@ -25,10 +34,11 @@ export function scanAdCopy(adCopy, rules = DEFAULT_BRAND_RULES) {
     return findings;
   }
 
-  const lower = text.toLowerCase();
-  const bannedFound = (rules.bannedPhrases || []).filter((phrase) =>
-    lower.includes(phrase.toLowerCase())
-  );
+  const normalizedText = normalizeForMatch(text);
+  const bannedFound = (rules.bannedPhrases || []).filter((phrase) => {
+    const normPhrase = normalizeForMatch(phrase);
+    return normPhrase && normalizedText.includes(normPhrase);
+  });
 
   if (bannedFound.length > 0) {
     findings.push({
@@ -47,9 +57,10 @@ export function scanAdCopy(adCopy, rules = DEFAULT_BRAND_RULES) {
 
   const hasPromoClaim = PROMO_CLAIM_PATTERNS.some((re) => re.test(text));
   if (hasPromoClaim && (rules.requiredDisclaimers || []).length > 0) {
-    const missing = rules.requiredDisclaimers.filter(
-      (req) => !lower.includes(req.toLowerCase())
-    );
+    const missing = rules.requiredDisclaimers.filter((req) => {
+      const normReq = normalizeForMatch(req);
+      return normReq && !normalizedText.includes(normReq);
+    });
     if (missing.length > 0) {
       findings.push({
         status: "fail",

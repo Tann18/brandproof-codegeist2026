@@ -247,3 +247,25 @@ test("the audit honors a parsed minimum contrast threshold", () => {
   assert.equal(contrastFinding.status, "warn");
   assert.match(contrastFinding.message, /requires 7:1/);
 });
+
+test("ignores inline HTML style hex colors and strips Confluence smart-quote entities", () => {
+  const storage = `
+    <h2>Approved Brand Colors</h2>
+    <ul><li><p><span style="color: #999999;">#0052CC — Brand Blue</span></p></li></ul>
+    <h2>Platform Image Dimensions</h2>
+    <table><tr><th>Platform</th><th>Width (px)</th><th>Height (px)</th></tr><tr><td>instagram</td><td>1080</td><td>1080</td></tr></table>
+    <h2>Banned Legal Phrases</h2>
+    <ul>
+      <li><p> &ldquo;super cheap&rdquo; </p></li>
+      <li><p>&#8220;100% guaranteed&#8221;</p></li>
+    </ul>
+    <h2>Required Disclaimers</h2>
+    <ul><li><p>&lsquo;Terms apply&rsquo;</p></li></ul>
+    <h2>Contrast Requirements</h2>
+    <p>Minimum contrast ratio: 3:1</p>
+  `;
+  const rules = parseBrandRulesFromStorage(storage);
+  assert.deepEqual(rules.approvedHexColors, ["#0052CC"]);
+  assert.deepEqual(rules.bannedPhrases, ["super cheap", "100% guaranteed"]);
+  assert.deepEqual(rules.requiredDisclaimers, ["Terms apply"]);
+});

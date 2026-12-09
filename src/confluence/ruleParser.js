@@ -101,7 +101,8 @@ function normalizeHexColor(value) {
 }
 
 function parseColors(section) {
-  const candidates = [...section.matchAll(/#([\da-z]{3,8})\b/gi)].map((match) => match[1]);
+  const plainText = htmlToText(section);
+  const candidates = [...plainText.matchAll(/#([\da-z]{3,8})\b/gi)].map((match) => match[1]);
   if (candidates.length === 0) throw new Error("Approved brand colors must include at least one hex color.");
 
   const colors = candidates.map((candidate) => normalizeHexColor(candidate));

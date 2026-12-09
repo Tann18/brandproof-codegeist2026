@@ -86,6 +86,20 @@ test("scanAdCopy catches banned claims and missing promotional disclaimers", () 
   assert.equal(good.some((f) => f.status === "fail"), false);
 });
 
+test("scanAdCopy normalizes newlines, multiple spaces, and curly apostrophes", () => {
+  const rules = {
+    ...DEFAULT_BRAND_RULES,
+    bannedPhrases: ["super cheap", "don't miss out"],
+    requiredDisclaimers: ["terms apply"]
+  };
+  const multiline = scanAdCopy("Get this super\n  cheap deal — don’t miss out!", rules);
+  assert.ok(multiline.some((f) => f.status === "fail" && f.category === "copy" && f.message.includes("super cheap")));
+  assert.ok(multiline.some((f) => f.status === "fail" && f.category === "copy" && f.message.includes("don't miss out")));
+
+  const validMultiline = scanAdCopy("Save 10% today.\nTerms   apply.", rules);
+  assert.equal(validMultiline.some((f) => f.status === "fail"), false);
+});
+
 test("auditCreative passes compliant Instagram PNG and fails off-brand creative", () => {
   const compliantPng = makeSolidPng(1080, 1080, [0, 82, 204]);
   const passReport = auditCreative({
