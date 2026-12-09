@@ -33,8 +33,8 @@ export default function App() {
   const fileInputRef = useRef(null);
   const versionMenuRef = useRef(null);
 
-  const loadData = async () => {
-    setLoading(true);
+  const loadData = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     setErrorMsg(null);
     try {
       const ctx = await view.getContext();
@@ -52,13 +52,17 @@ export default function App() {
         const res = await invoke("getIssueBundle", {});
         setBundle(res);
         if (res.versions?.length > 0) {
-          setSelectedVersion(res.versions[0].versionNum);
+          setSelectedVersion((prev) =>
+            res.versions.some((v) => v.versionNum === prev) ? prev : res.versions[0].versionNum
+          );
+        } else {
+          setSelectedVersion(null);
         }
       }
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -83,8 +87,7 @@ export default function App() {
     try {
       await invoke("deleteVersion", { version: versionNum });
       setConfirmDeleteVer(null);
-      setVersionMenuOpen(false);
-      await loadData();
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     }
@@ -95,7 +98,7 @@ export default function App() {
     setErrorMsg(null);
     try {
       await invoke("seedDemoWorkspace", {});
-      await loadData();
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     } finally {
@@ -189,7 +192,8 @@ export default function App() {
       setClientDimensions(null);
       setClientColors(null);
       setFilename("");
-      await loadData();
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     } finally {
@@ -201,7 +205,7 @@ export default function App() {
     setErrorMsg(null);
     try {
       await invoke("addImagePin", pinPayload);
-      await loadData();
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     }
@@ -211,7 +215,7 @@ export default function App() {
     setErrorMsg(null);
     try {
       await invoke("togglePin", { pinId, resolved });
-      await loadData();
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     }
@@ -221,7 +225,7 @@ export default function App() {
     setErrorMsg(null);
     try {
       await invoke("setApproval", { role, approved, version });
-      await loadData();
+      await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
     }
