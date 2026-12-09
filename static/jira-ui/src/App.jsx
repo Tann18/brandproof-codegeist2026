@@ -28,7 +28,10 @@ export default function App() {
   const [uploading, setUploading] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [confirmRevokeRole, setConfirmRevokeRole] = useState(null);
+  const [versionMenuOpen, setVersionMenuOpen] = useState(false);
+  const [confirmDeleteVer, setConfirmDeleteVer] = useState(null);
   const fileInputRef = useRef(null);
+  const versionMenuRef = useRef(null);
 
   const loadData = async () => {
     setLoading(true);
@@ -62,6 +65,30 @@ export default function App() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useEffect(() => {
+    if (!versionMenuOpen) return;
+    const handleOutside = (e) => {
+      if (versionMenuRef.current && !versionMenuRef.current.contains(e.target)) {
+        setVersionMenuOpen(false);
+        setConfirmDeleteVer(null);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [versionMenuOpen]);
+
+  const handleDeleteVersion = async (versionNum) => {
+    setErrorMsg(null);
+    try {
+      await invoke("deleteVersion", { version: versionNum });
+      setConfirmDeleteVer(null);
+      setVersionMenuOpen(false);
+      await loadData();
+    } catch (err) {
+      setErrorMsg(err?.message || String(err));
+    }
+  };
 
   const handleSeedDemo = async () => {
     setSeeding(true);
@@ -238,25 +265,81 @@ export default function App() {
         </div>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           {versions.length > 0 && (
-            <select
-              className="select"
-              style={{ width: "auto", minWidth: 160 }}
-              value={compareMode ? "compare" : activeCreative?.versionNum || versions[0].versionNum}
-              onChange={(e) => {
-                if (e.target.value === "compare") {
-                  setCompareMode(true);
-                } else {
-                  setCompareMode(false);
-                  setSelectedVersion(Number(e.target.value));
-                }
-              }}
-            >
-              {versions.map((v) => (
-                <option key={v.id} value={v.versionNum}>
-                  v{v.versionNum} · {v.title} ({v.auditResult?.score ?? 0}/100)
-                </option>
-              ))}
-            </select>
+            <div className="ver-dropdown" ref={versionMenuRef}>
+              <button
+                type="button"
+                className="btn ver-trigger"
+                onClick={() => {
+                  setVersionMenuOpen((open) => !open);
+                  setConfirmDeleteVer(null);
+                }}
+              >
+                <span>
+                  v{activeCreative?.versionNum} · {activeCreative?.title} ({activeCreative?.auditResult?.score ?? 0}/100)
+                </span>
+                <span style={{ marginLeft: 8, fontSize: 10 }}>▾</span>
+              </button>
+              {versionMenuOpen && (
+                <div className="ver-menu">
+                  {versions.map((v) => {
+                    const isActive = !compareMode && activeCreative?.versionNum === v.versionNum;
+                    const isConfirming = confirmDeleteVer === v.versionNum;
+                    return (
+                      <div key={v.id} className={`ver-item ${isActive ? "active" : ""}`}>
+                        {isConfirming ? (
+                          <div className="ver-confirm">
+                            <span>Delete v{v.versionNum}?</span>
+                            <div style={{ display: "flex", gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() => handleDeleteVersion(v.versionNum)}
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: "2px 8px", fontSize: 11 }}
+                                onClick={() => setConfirmDeleteVer(null)}
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="ver-select-btn"
+                              onClick={() => {
+                                setCompareMode(false);
+                                setSelectedVersion(v.versionNum);
+                                setVersionMenuOpen(false);
+                              }}
+                            >
+                              v{v.versionNum} · {v.title} ({v.auditResult?.score ?? 0}/100)
+                            </button>
+                            <button
+                              type="button"
+                              className="ver-del-btn"
+                              title={`Remove v${v.versionNum}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setConfirmDeleteVer(v.versionNum);
+                              }}
+                            >
+                              ×
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           )}
           {versions.length >= 2 && (
             <button

@@ -100,6 +100,48 @@ export async function getLatestCreativeVersion(issueKey) {
   return { versionNum: Number(row.version_num), createdAt: row.created_at };
 }
 
+export async function deleteCreativeVersion(issueKey, versionNum, actor = "Team Member") {
+  await ensureSchema();
+  const targetVer = Number(versionNum);
+  await sql
+    .prepare(`DELETE FROM creative_versions WHERE issue_key = ? AND version_num = ?`)
+    .bindParams(issueKey, targetVer)
+    .execute();
+  await sql
+    .prepare(`DELETE FROM image_pins WHERE issue_key = ? AND version_num = ?`)
+    .bindParams(issueKey, targetVer)
+    .execute();
+
+  const remainingLatest = await getLatestCreativeVersion(issueKey);
+  if (!remainingLatest) {
+    await sql
+      .prepare(`DELETE FROM approval_gates WHERE issue_key = ?`)
+      .bindParams(issueKey)
+      .execute();
+  } else {
+    const currentGate = await getApprovalGate(issueKey);
+    if (Number(currentGate.version) === targetVer || Number(currentGate.version) > remainingLatest.versionNum) {
+      await sql
+        .prepare(
+          `REPLACE INTO approval_gates
+          (issue_key, version_num, brand_approved, brand_approved_by, legal_approved, legal_approved_by, updated_at)
+          VALUES (?, ?, 0, NULL, 0, NULL, ?)`
+        )
+        .bindParams(issueKey, remainingLatest.versionNum, nowIso())
+        .execute();
+    }
+  }
+
+  await logAuditEvent({
+    issueKey,
+    actor,
+    action: "VERSION_DELETED",
+    details: `Deleted creative v${targetVer}`
+  });
+
+  return { deleted: true, versionNum: targetVer };
+}
+
 export async function getPinsForIssue(issueKey, versionNum = null) {
   await ensureSchema();
   const query = versionNum

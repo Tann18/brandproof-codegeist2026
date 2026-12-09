@@ -410,3 +410,78 @@ body {
 }
 .swipe-label-left { left: 8px; }
 .swipe-label-right { right: 8px; }
+
+.ver-dropdown { position: relative; }
+.ver-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  max-width: 280px;
+  font-weight: 600;
+}
+.ver-trigger span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ver-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 50;
+  width: 310px;
+  max-height: 220px;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 16px rgba(9, 30, 66, 0.16);
+  padding: 4px;
+}
+.ver-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.ver-item:hover { background: #f4f5f7; }
+.ver-item.active { background: #deebff; }
+.ver-select-btn {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  padding: 5px 6px;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ver-item.active .ver-select-btn { font-weight: 700; color: #0747a6; }
+.ver-del-btn {
+  border: none;
+  background: transparent;
+  color: #6b778c;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.ver-del-btn:hover { background: #ffebe6; color: #bf2600; }
+.ver-confirm {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 4px 6px;
+  font-size: 12px;
+  background: #fffae6;
+  border-radius: 4px;
+}

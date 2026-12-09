@@ -5,6 +5,7 @@ import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
 import {
   addPin,
+  deleteCreativeVersion,
   getApprovalGate,
   getAuditHistory,
   getCreativeVersions,
@@ -182,6 +183,12 @@ resolver.define("setApproval", async ({ payload, context }) => {
     approved: Boolean(payload.approved),
     actor
   });
+});
+
+resolver.define("deleteVersion", async ({ payload, context }) => {
+  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
+  const actor = await getCurrentActor(context);
+  return deleteCreativeVersion(issueKey, Number(payload?.version), actor);
 });
 
 resolver.define("getCampaignGallery", async ({ payload, context }) => {
