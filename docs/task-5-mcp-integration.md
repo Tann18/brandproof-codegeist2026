@@ -76,6 +76,19 @@ Use [KAN-1](https://brandproof-dev.atlassian.net/browse/KAN-1) if it has an acce
 | `list-approved-assets` with `{"projectKey":"KAN"}` | A visible, recent, latest dual-approved creative matches its gallery card. A superseded creative or one awaiting re-audit is excluded. Use a known dual-approved issue for a populated check. |
 | `get-pending-pins` with `{"issueKey":"KAN-1"}` | Unresolved pins match Studio, with `isLatestVersion` indicating which apply to the current creative. Use an issue with an existing unresolved pin for a populated check. |
 
-Also check that a saved Jira audit and its approvals remain visible in Studio and that the Confluence gallery renders. Shared MCP exposure, OAuth, and browser smoke results are pending. Task 4's shared BrandProof Copilot test in Rovo Chat remains pending until Tanmay restores Rovo access for Ishita.
+### Shared execution results
+
+On 13 December 2026, OAuth succeeded through the VS Code Codex extension using `brandproof-shared`. All three tools with the `_development` suffix were discovered, and all four authenticated calls completed successfully on shared Forge `development` version `3.16.0`.
+
+| Call | Observed result |
+| --- | --- |
+| Compliance for `KAN-1` | Campaign Banner v15 scored 65/100. Brand and Legal approvals were both pending. The palette check failed on `#008058`, dimensions and contrast passed, and missing ad copy was a warning. The legacy audit's recorded rule source was unknown, while the current source was LIVE — Brand & Ad Guidelines. Publishing was blocked by pending approvals, the palette failure, and the missing saved rule source. |
+| Compliance with only `guidelinesOnly: true` | Returned the live shared Confluence rules, including colors, channel dimensions, the 1:1 contrast threshold, banned phrases, and the required disclaimer. The call omitted `issueKey` and `adCopy` and returned no issue audit or campaign summary. |
+| Approved assets for `KAN` | Returned 0 eligible assets among up to 50 recent candidates visible to the connected account. The live call verified the empty response. Automated tests verify a populated result. |
+| Pending pins for `KAN-1` | Returned 3 unresolved pins, all on v1. All three had `isLatestVersion: false` because the latest creative was v15. |
+
+Shared MCP execution is verified. The remaining browser comparisons are to check the returned audit, approvals, and pins against BrandProof Studio, compare the guidelines with the MFS page, and match a populated MCP result against a card in the Confluence gallery when a visible eligible asset is available. Task 4's shared BrandProof Copilot test in Rovo Chat remains pending until Tanmay restores Rovo access for Ishita.
+
+The final shared Forge log query, covering the interval from the `3.16.0` deployment through the MCP test, returned no entries. All 60 regression tests, project lint, the production UI build, Forge lint, and the Git diff check passed. The documentation update used the existing shared release.
 
 [Atlassian Forge MCP reference](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/) · [Atlassian external client setup](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
