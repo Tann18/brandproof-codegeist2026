@@ -36,7 +36,10 @@ export default function VersionComparison({ versions, pins }) {
       .filter((f) => f.status !== "pass")
       .map((f) => f.category)
   );
-  const fixedCategories = [...leftFailed].filter((cat) => !rightFailed.has(cat));
+  const rightPassed = new Set((right.auditResult?.findings || [])
+    .filter((finding) => finding.status === "pass")
+    .map((finding) => finding.category));
+  const fixedCategories = [...leftFailed].filter((cat) => rightPassed.has(cat) && !rightFailed.has(cat));
 
   return (
     <div className="card">

@@ -34,8 +34,11 @@ export default function AuditReport({ creative, brandRules }) {
           <div className="muted" style={{ marginTop: 2 }}>
             {creative.channel}
             {audit.dimensions ? ` · ${audit.dimensions.width}×${audit.dimensions.height}` : ""}
-            {brandRules?.sourcePageTitle ? ` · ${brandRules.sourcePageTitle}` : ""}
+            {` · Saved rule source: ${audit.rulesSourcePageTitle || "Unknown"}`}
           </div>
+          {brandRules?.sourcePageTitle && brandRules.sourcePageTitle !== audit.rulesSourcePageTitle && (
+            <div className="muted">Current rule source: {brandRules.sourcePageTitle}</div>
+          )}
         </div>
         <div style={{ textAlign: "right" }}>
           <span className={`pill ${pillClass}`}>{score}/100</span>

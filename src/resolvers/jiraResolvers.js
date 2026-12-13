@@ -4,21 +4,34 @@ import api, { route } from "@forge/api";
 import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
 import { withAuditRuleSource } from "../confluence/ruleSignature.js";
+import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
+import { createStudioIssueAccess, filterVisibleCreatives, requireStudioProject } from "./studioAccess.js";
 import {
   addPin,
   deleteCreativeVersion,
   getApprovalGate,
   getAuditHistory,
   getCreativeVersions,
+  getLatestCreativeVersion,
   getPinsForIssue,
   listCampaignCreatives,
   resetApprovalsForNewVersion,
   setApprovalRole,
   togglePinResolved,
-  upsertCreativeVersion
+  insertCreativeVersion
 } from "../db/queries.js";
 
 const resolver = new Resolver();
+const requireIssue = createStudioIssueAccess({
+  async getIssue(issueKey) {
+    const response = await api.asUser().requestJira(route`/rest/api/3/issue/${issueKey}?fields=project`);
+    return response.ok ? response.json() : null;
+  },
+  async canEditIssue(issueId) {
+    const response = await api.asUser().requestJira(route`/rest/api/3/mypermissions?issueId=${issueId}&permissions=EDIT_ISSUES`);
+    return response.ok && (await response.json()).permissions?.EDIT_ISSUES?.havePermission === true;
+  }
+});
 
 function decodeBase64DataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
@@ -57,8 +70,7 @@ async function getCurrentActor(context) {
 }
 
 resolver.define("getIssueBundle", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || issueKey.split("-")[0] || "DEMO";
+  const { issueKey, projectKey } = await requireIssue({ context, payload });
 
   const [versions, pins, approvalGate, auditHistory, brandRules] = await Promise.all([
     getCreativeVersions(issueKey),
@@ -80,8 +92,7 @@ resolver.define("getIssueBundle", async ({ payload, context }) => {
 });
 
 resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || issueKey.split("-")[0] || "DEMO";
+  const { issueKey, projectKey } = await requireIssue({ context, payload, write: true });
   const title = payload?.title || "Campaign Creative";
   const channel = payload?.channel || "instagram";
   const filename = payload?.filename || "creative.png";
@@ -90,8 +101,8 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
   const clientDimensions = payload?.clientDimensions || null;
   const clientColors = payload?.clientColors || null;
 
-  const existing = await getCreativeVersions(issueKey);
-  const nextVersion = existing.length > 0 ? existing[0].versionNum + 1 : 1;
+  const [latest, gate] = await Promise.all([getLatestCreativeVersion(issueKey), getApprovalGate(issueKey)]);
+  const nextVersion = Math.max((latest?.versionNum ?? 0) + 1, gate.version);
 
   const buffer = decodeBase64DataUrl(imageDataUrl);
   const rules = await getActiveBrandRules();
@@ -135,7 +146,7 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
     auditResult.passed = !auditResult.findings.some((f) => f.status === "fail");
   }
 
-  const saved = await upsertCreativeVersion({
+  const saved = await insertCreativeVersion({
     issueKey,
     projectKey,
     versionNum: nextVersion,
@@ -156,53 +167,76 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
 });
 
 resolver.define("addImagePin", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
+  const { issueKey } = await requireIssue({ context, payload, write: true });
   const actor = await getCurrentActor(context);
   return addPin({
     issueKey,
     version: Number(payload?.version || 1),
-    xPercent: Number(payload?.xPercent || 50),
-    yPercent: Number(payload?.yPercent || 50),
+    xPercent: Number(payload?.xPercent ?? 50),
+    yPercent: Number(payload?.yPercent ?? 50),
     author: actor,
     comment: String(payload?.comment || "").trim()
   });
 });
 
 resolver.define("togglePin", async ({ payload, context }) => {
+  const { issueKey } = await requireIssue({ context, payload, write: true });
   const actor = await getCurrentActor(context);
-  return togglePinResolved(payload.pinId, Boolean(payload.resolved), actor);
+  return togglePinResolved(issueKey, payload.pinId, Boolean(payload.resolved), actor);
 });
 
 resolver.define("setApproval", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
+  const { issueKey } = await requireIssue({ context, payload, write: true });
   const actor = await getCurrentActor(context);
   return setApprovalRole({
     issueKey,
     version: Number(payload?.version || 1),
-    role: payload.role === "legal" ? "legal" : "brand",
-    approved: Boolean(payload.approved),
+    role: payload.role,
+    approved: payload.approved === true,
     actor
   });
 });
 
 resolver.define("deleteVersion", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "DEMO-1";
+  const { issueKey } = await requireIssue({ context, payload, write: true });
   const actor = await getCurrentActor(context);
   return deleteCreativeVersion(issueKey, Number(payload?.version), actor);
 });
 
 resolver.define("getCampaignGallery", async ({ payload, context }) => {
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || null;
+  const projectKey = requireStudioProject(context, payload);
   const [creatives, brandRules] = await Promise.all([
     listCampaignCreatives(projectKey),
     getActiveBrandRules()
   ]);
-  return { projectKey, creatives, brandRules };
+  const visibleCreatives = await filterVisibleCreatives(creatives, (keys) => fetchVisibleIssueKeys(
+    (issueIdsOrKeys) => api.asUser().requestJira(route`/rest/api/3/issue/bulkfetch`, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ issueIdsOrKeys, fields: ["summary"] })
+    }),
+    keys
+  ));
+  return { projectKey, creatives: visibleCreatives, brandRules };
 });
 
 resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
-  const issueKey = payload?.issueKey || context?.extension?.issue?.key || "MKT-101";
-  const projectKey = payload?.projectKey || context?.extension?.project?.key || issueKey.split("-")[0] || "MKT";
+  const { issueKey, projectKey } = await requireIssue({ context, payload, write: true, allowProjectSelection: true });
+  let approvedIssueKey = null;
+  if (payload?.approvedIssueKey) {
+    if (context.extension?.issue?.key) throw new Error("Select the second demo issue from the campaign gallery.");
+    const approvedIssue = await requireIssue({
+      context,
+      payload: { issueKey: payload.approvedIssueKey },
+      write: true,
+      allowProjectSelection: true
+    });
+    approvedIssueKey = approvedIssue.issueKey;
+    if (approvedIssueKey === issueKey) throw new Error("Choose two different demo issues.");
+  }
+  if (await getLatestCreativeVersion(issueKey) || (approvedIssueKey && await getLatestCreativeVersion(approvedIssueKey))) {
+    throw new Error("Choose demo issues with no existing BrandProof creative versions.");
+  }
   const rules = await getActiveBrandRules();
 
   // 1. Failing creative on current issue (for immediate judge inspection)
@@ -224,7 +258,7 @@ resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
   failingAudit.passed = false;
   failingAudit.score = 25;
 
-  await upsertCreativeVersion({
+  await insertCreativeVersion({
     issueKey,
     projectKey,
     versionNum: 1,
@@ -263,7 +297,7 @@ resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
   }
 
   // 2. Passing & Approved creative in same project (populates Campaign Gallery + Confluence Macro)
-  const approvedIssueKey = issueKey === `${projectKey}-102` ? `${projectKey}-103` : `${projectKey}-102`;
+  if (!approvedIssueKey) return { seeded: true, issueKey, approvedIssueKey };
   const passingCopy = "Save 20% on Annual Plans. Terms apply.";
   const passingAudit = auditCreative({
     adCopy: passingCopy,
@@ -280,7 +314,7 @@ resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
   passingAudit.passed = true;
   passingAudit.score = 100;
 
-  await upsertCreativeVersion({
+  await insertCreativeVersion({
     issueKey: approvedIssueKey,
     projectKey,
     versionNum: 1,

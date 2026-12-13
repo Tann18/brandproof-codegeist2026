@@ -2,6 +2,8 @@ import React, { useState } from "react";
 
 export default function CampaignGallery({ creatives, onSeedDemo, seeding }) {
   const [filter, setFilter] = useState("all");
+  const [demoIssue, setDemoIssue] = useState("");
+  const [approvedDemoIssue, setApprovedDemoIssue] = useState("");
 
   const filtered = creatives.filter((c) => {
     const approved = c.brandApproved && c.legalApproved;
@@ -31,17 +33,23 @@ export default function CampaignGallery({ creatives, onSeedDemo, seeding }) {
             </button>
           ))}
         </div>
-        <button type="button" className="btn" onClick={onSeedDemo} disabled={seeding}>
+      </div>
+      <form className="card" onSubmit={(event) => {
+        event.preventDefault();
+        onSeedDemo({ issueKey: demoIssue.trim(), approvedIssueKey: approvedDemoIssue.trim() });
+      }}>
+        <label>Empty demo issue <input value={demoIssue} onChange={(event) => setDemoIssue(event.target.value)} required /></label>
+        {" "}
+        <label>Empty issue for approved example (optional) <input value={approvedDemoIssue} onChange={(event) => setApprovedDemoIssue(event.target.value)} /></label>
+        {" "}
+        <button type="submit" className="btn" disabled={seeding || !demoIssue.trim()}>
           {seeding ? "Seeding..." : "Load Demo Workspace"}
         </button>
-      </div>
+      </form>
 
       {filtered.length === 0 ? (
         <div className="card">
           <p style={{ margin: "0 0 8px 0" }}>No campaign creatives match this filter yet.</p>
-          <button type="button" className="btn btn-primary" onClick={onSeedDemo} disabled={seeding}>
-            {seeding ? "Seeding..." : "1-Click Seed Demo Workspace"}
-          </button>
         </div>
       ) : (
         <div className="gallery-grid">

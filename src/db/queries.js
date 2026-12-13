@@ -10,7 +10,7 @@ function makeId(prefix) {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export async function upsertCreativeVersion({
+export async function insertCreativeVersion({
   issueKey,
   projectKey,
   versionNum,
@@ -27,27 +27,21 @@ export async function upsertCreativeVersion({
   const createdAt = nowIso();
   const auditJson = JSON.stringify(auditResult);
 
-  await sql
-    .prepare(
-      `REPLACE INTO creative_versions
-      (id, issue_key, project_key, version_num, title, channel, attachment_id, filename, ad_copy, image_data_url, audit_json, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .bindParams(
-      id,
-      issueKey,
-      projectKey,
-      versionNum,
-      title,
-      channel,
-      attachmentId,
-      filename,
-      adCopy,
-      imageDataUrl,
-      auditJson,
-      createdAt
-    )
-    .execute();
+  try {
+    await sql
+      .prepare(
+        `INSERT INTO creative_versions
+        (id, issue_key, project_key, version_num, title, channel, attachment_id, filename, ad_copy, image_data_url, audit_json, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .bindParams(id, issueKey, projectKey, versionNum, title, channel, attachmentId, filename, adCopy, imageDataUrl, auditJson, createdAt)
+      .execute();
+  } catch (error) {
+    if (error?.context?.debug?.errno === 1062) {
+      throw new Error("That creative version already exists. Refresh Studio and try again.");
+    }
+    throw error;
+  }
 
   await logAuditEvent({
     issueKey,
@@ -115,12 +109,12 @@ export async function deleteCreativeVersion(issueKey, versionNum, actor = "Team 
   const remainingLatest = await getLatestCreativeVersion(issueKey);
   if (!remainingLatest) {
     await sql
-      .prepare(`DELETE FROM approval_gates WHERE issue_key = ?`)
-      .bindParams(issueKey)
+      .prepare(`DELETE FROM approval_gates WHERE issue_key = ? AND version_num = ?`)
+      .bindParams(issueKey, targetVer)
       .execute();
   } else {
     const currentGate = await getApprovalGate(issueKey);
-    if (Number(currentGate.version) === targetVer || Number(currentGate.version) > remainingLatest.versionNum) {
+    if (Number(currentGate.version) === targetVer) {
       await sql
         .prepare(
           `REPLACE INTO approval_gates
@@ -194,11 +188,11 @@ export async function addPin({ issueKey, version = 1, xPercent, yPercent, author
   return { id, issueKey, version, xPercent, yPercent, author, comment, resolved: false, createdAt };
 }
 
-export async function togglePinResolved(pinId, resolved, actor = "Reviewer") {
+export async function togglePinResolved(issueKey, pinId, resolved, actor = "Reviewer") {
   await ensureSchema();
   await sql
-    .prepare(`UPDATE image_pins SET resolved = ? WHERE id = ?`)
-    .bindParams(resolved ? 1 : 0, pinId)
+    .prepare(`UPDATE image_pins SET resolved = ? WHERE issue_key = ? AND id = ?`)
+    .bindParams(resolved ? 1 : 0, issueKey, pinId)
     .execute();
   return { id: pinId, resolved: Boolean(resolved), actor };
 }
@@ -238,6 +232,7 @@ export async function getApprovalGate(issueKey) {
 }
 
 export async function setApprovalRole({ issueKey, version = 1, role, approved, actor }) {
+  if (role !== "brand" && role !== "legal") throw new Error("Choose Brand or Legal sign-off.");
   await ensureSchema();
   const current = await getApprovalGate(issueKey);
   const latestCreative = await getLatestCreativeVersion(issueKey);
@@ -251,31 +246,36 @@ export async function setApprovalRole({ issueKey, version = 1, role, approved, a
     throw new Error("Approvals can only be changed for the latest audited creative version.");
   }
 
-  const next = {
-    version,
-    brandApproved: role === "brand" ? Boolean(approved) : current.brandApproved,
-    brandApprovedBy: role === "brand" ? (approved ? actor : null) : current.brandApprovedBy,
-    legalApproved: role === "legal" ? Boolean(approved) : current.legalApproved,
-    legalApprovedBy: role === "legal" ? (approved ? actor : null) : current.legalApprovedBy,
-    updatedAt: nowIso()
-  };
+  const updatedAt = nowIso();
+  // First versions created by older builds may not have a gate row yet.
+  if (version === 1) {
+    await sql
+      .prepare(`INSERT INTO approval_gates
+        (issue_key, version_num, brand_approved, legal_approved, updated_at)
+        VALUES (?, 1, 0, 0, ?) ON DUPLICATE KEY UPDATE issue_key = issue_key`)
+      .bindParams(issueKey, updatedAt)
+      .execute();
+  }
 
-  await sql
+  const result = await sql
     .prepare(
-      `REPLACE INTO approval_gates
-      (issue_key, version_num, brand_approved, brand_approved_by, legal_approved, legal_approved_by, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `UPDATE approval_gates SET ${role}_approved = ?, ${role}_approved_by = ?, updated_at = ?
+       WHERE issue_key = ? AND version_num = ?
+         AND EXISTS (SELECT 1 FROM creative_versions WHERE issue_key = ? AND version_num = ?)
+         AND NOT EXISTS (SELECT 1 FROM creative_versions WHERE issue_key = ? AND version_num > ?)`
     )
     .bindParams(
-      issueKey,
-      next.version,
-      next.brandApproved ? 1 : 0,
-      next.brandApprovedBy,
-      next.legalApproved ? 1 : 0,
-      next.legalApprovedBy,
-      next.updatedAt
+      approved ? 1 : 0, approved ? actor : null, updatedAt, issueKey, version,
+      issueKey, version, issueKey, version
     )
     .execute();
+  if (result.rows.affectedRows === 0) {
+    const [gate, latest] = await Promise.all([getApprovalGate(issueKey), getLatestCreativeVersion(issueKey)]);
+    if (!isApprovalVersionCurrent({ requestedVersion: version, gateVersion: gate.version, latestCreativeVersion: latest?.versionNum })) {
+      throw new Error("Approvals can only be changed for the latest audited creative version.");
+    }
+    return gate;
+  }
 
   await logAuditEvent({
     issueKey,
@@ -284,7 +284,7 @@ export async function setApprovalRole({ issueKey, version = 1, role, approved, a
     details: `${role} approval ${approved ? "granted" : "revoked"} on v${version}`
   });
 
-  return { issueKey, ...next };
+  return getApprovalGate(issueKey);
 }
 
 export async function hasProcessedAttachmentEvent(issueKey, eventId) {
@@ -323,6 +323,7 @@ export async function resetApprovalsForNewVersion(issueKey, newVersion, actor = 
   }
 
   const current = await getApprovalGate(issueKey);
+  if (current.version > targetVersion) return false;
   if (!shouldResetApprovalGate(current, targetVersion)) return false;
 
   const updatedAt = nowIso();
@@ -352,7 +353,7 @@ export async function listCampaignCreatives(projectKey = null) {
           `SELECT cv.id, cv.issue_key, cv.project_key, cv.version_num, cv.title, cv.channel, cv.filename, cv.ad_copy, cv.image_data_url, cv.audit_json, cv.created_at,
                   ag.brand_approved, ag.legal_approved, ag.brand_approved_by, ag.legal_approved_by
            FROM creative_versions cv
-           LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key
+           LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key AND cv.version_num = ag.version_num
            WHERE cv.project_key = ?
            ORDER BY cv.created_at DESC`
         )
@@ -361,7 +362,7 @@ export async function listCampaignCreatives(projectKey = null) {
         `SELECT cv.id, cv.issue_key, cv.project_key, cv.version_num, cv.title, cv.channel, cv.filename, cv.ad_copy, cv.image_data_url, cv.audit_json, cv.created_at,
                 ag.brand_approved, ag.legal_approved, ag.brand_approved_by, ag.legal_approved_by
          FROM creative_versions cv
-         LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key
+         LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key AND cv.version_num = ag.version_num
          ORDER BY cv.created_at DESC`
       );
 

@@ -98,11 +98,11 @@ export default function App() {
     }
   };
 
-  const handleSeedDemo = async () => {
+  const handleSeedDemo = async (payload = {}) => {
     setSeeding(true);
     setErrorMsg(null);
     try {
-      await invoke("seedDemoWorkspace", {});
+      await invoke("seedDemoWorkspace", payload);
       await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));
@@ -251,6 +251,7 @@ export default function App() {
             BrandProof Campaign Gallery <span className="pill pill-blue">Project Hub</span>
           </div>
         </div>
+        {errorMsg && <div className="error-banner" role="alert">{errorMsg}</div>}
         <CampaignGallery creatives={gallery} onSeedDemo={handleSeedDemo} seeding={seeding} />
       </div>
     );
@@ -365,7 +366,7 @@ export default function App() {
             type="button"
             className="btn"
             style={{ background: "#f4f5f7" }}
-            onClick={handleSeedDemo}
+              onClick={() => handleSeedDemo()}
             disabled={seeding}
           >
             {seeding ? "Seeding..." : "Load Demo Data"}
@@ -385,7 +386,7 @@ export default function App() {
           <p className="muted" style={{ marginBottom: 10 }}>
             Upload a PNG/JPEG creative below, or click <strong>1-Click Seed Demo Workspace</strong> to inspect a sample campaign immediately.
           </p>
-          <button type="button" className="btn btn-primary" onClick={handleSeedDemo} disabled={seeding}>
+          <button type="button" className="btn btn-primary" onClick={() => handleSeedDemo()} disabled={seeding}>
             {seeding ? "Seeding..." : "1-Click Seed Demo Workspace"}
           </button>
         </div>
