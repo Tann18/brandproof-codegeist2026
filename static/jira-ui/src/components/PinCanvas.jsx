@@ -56,7 +56,7 @@ export default function PinCanvas({ creative, pins, onAddPin, onTogglePin }) {
               title={`${pin.author}: ${pin.comment}`}
               onClick={(ev) => {
                 ev.stopPropagation();
-                onTogglePin(pin.id, !pin.resolved);
+                onTogglePin(pin.id, pin.version, !pin.resolved);
               }}
             >
               {idx + 1}
@@ -118,7 +118,7 @@ export default function PinCanvas({ creative, pins, onAddPin, onTogglePin }) {
             <button
               className="btn"
               type="button"
-              onClick={() => onTogglePin(pin.id, !pin.resolved)}
+              onClick={() => onTogglePin(pin.id, pin.version, !pin.resolved)}
             >
               {pin.resolved ? "Reopen" : "Resolve"}
             </button>

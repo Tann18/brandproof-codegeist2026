@@ -2,10 +2,23 @@ import { DEFAULT_BRAND_RULES } from "../contracts/types.js";
 import {
   contrastRatio,
   evaluatePaletteCompliance,
+  normalizeHex,
   parseImageDimensions,
   samplePngDominantColors
 } from "./imageAnalyzer.js";
 import { scanAdCopy } from "./copyScanner.js";
+
+export function validImageDimensions(dimensions) {
+  return Number.isSafeInteger(dimensions?.width) && dimensions.width > 0 &&
+    Number.isSafeInteger(dimensions?.height) && dimensions.height > 0 &&
+    ["PNG", "JPEG"].includes(dimensions.format);
+}
+
+export function validImageColors(colors) {
+  if (!Array.isArray(colors) || colors.length === 0 || colors.length > 5) return [];
+  const normalized = colors.map(normalizeHex);
+  return normalized.every(Boolean) ? [...new Set(normalized)] : [];
+}
 
 /**
  * Runs full deterministic Brand & Legal compliance audit on a creative.
@@ -15,10 +28,13 @@ export function auditCreative({
   adCopy = "",
   channel = "instagram",
   rules = DEFAULT_BRAND_RULES,
+  measuredDimensions,
   sampledColorsOverride = null
 }) {
   const findings = [];
-  const dims = buffer ? parseImageDimensions(buffer) : null;
+  const imageHeader = buffer ? parseImageDimensions(buffer) : null;
+  const dimensions = measuredDimensions === undefined ? imageHeader : measuredDimensions;
+  const dims = validImageDimensions(imageHeader) && validImageDimensions(dimensions) ? dimensions : null;
   const targetSpec = rules.channelSpecs?.[channel.toLowerCase()] || null;
 
   // 1. Dimension & Aspect Ratio check
@@ -40,17 +56,18 @@ export function auditCreative({
         detail: ratioDiff < 0.08 ? "Aspect ratio matches, but resolution differs." : "Incorrect aspect ratio for target channel."
       });
     }
-  } else if (!dims) {
+  } else {
     findings.push({
-      status: "warn",
+      status: "unavailable",
       category: "dimensions",
-      message: "No binary PNG/JPEG attached yet to verify pixel dimensions."
+      message: dims ? "No image dimensions are defined for this channel." : "Image dimensions are unavailable. Select a valid PNG or JPEG and run a new audit."
     });
   }
 
   // 2. Dominant Brand Color & Contrast check
-  const dominantColors =
-    sampledColorsOverride || (buffer ? samplePngDominantColors(buffer, 4) : []);
+  const dominantColors = validImageDimensions(imageHeader) || measuredDimensions === undefined
+    ? validImageColors(sampledColorsOverride ?? (imageHeader ? samplePngDominantColors(buffer, 4) : []))
+    : [];
 
   if (dominantColors.length > 0) {
     const { offBrandColors } = evaluatePaletteCompliance(
@@ -93,6 +110,9 @@ export function auditCreative({
         });
       }
     }
+  } else findings.push({ status: "unavailable", category: "color", message: "No valid image colors are available to check the brand palette." });
+  if (dominantColors.length < 2) {
+    findings.push({ status: "unavailable", category: "contrast", message: "Contrast requires at least two distinct measured colors." });
   }
 
   // 3. Ad Copy & Legal Disclaimer check
@@ -102,11 +122,11 @@ export function auditCreative({
   let score = 100;
   for (const f of findings) {
     if (f.status === "fail") score -= 25;
-    else if (f.status === "warn") score -= 10;
+    else if (f.status === "warn" || f.status === "unavailable") score -= 10;
   }
   score = Math.max(0, Math.min(100, score));
 
-  const passed = !findings.some((f) => f.status === "fail");
+  const passed = !findings.some((f) => f.status === "fail" || f.status === "unavailable");
 
   return {
     passed,

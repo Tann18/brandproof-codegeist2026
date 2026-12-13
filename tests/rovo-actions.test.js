@@ -5,7 +5,7 @@ import { bindBrandProofTools, createRovoActionHandler } from "../src/rovo/index.
 import { FALLBACK_SOURCE_TITLE } from "../src/confluence/ruleParser.js";
 import { ruleSignature, withAuditRuleSource } from "../src/confluence/ruleSignature.js";
 import { describeCreative } from "../src/rovo/evidence.js";
-import { ROVO_ISSUE_SQL, ROVO_LIST_SQL } from "../src/db/rovoQueries.js";
+import { ROVO_APPROVED_LIST_SQL, ROVO_ISSUE_SQL, ROVO_LIST_SQL } from "../src/db/rovoQueries.js";
 import { DEFAULT_BRAND_RULES } from "../src/contracts/types.js";
 
 function makeFixtureDeps(overrides = {}) {
@@ -29,6 +29,7 @@ function makeFixtureDeps(overrides = {}) {
       imageDataUrl: "data:image/png;base64,HUGE_BASE64_BLOB",
       auditResult: {
         score: 100, passed: true, findings: [],
+        dimensions: { width: 1080, height: 1080, format: "PNG" }, dominantColors: ["#0052CC", "#FFFFFF"],
         rulesSourcePageTitle: rules.sourcePageTitle, rulesSignature: ruleSignature(rules)
       },
       brandApproved: true,
@@ -268,6 +269,26 @@ test("Rovo SQL uses the latest version and reads approval state without image pa
   assert.equal(db.prepare(ROVO_LIST_SQL).all(null, null).length, 2);
 });
 
+test("the MCP approved query filters stale and incomplete gates before its 50-row limit", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE creative_versions (issue_key TEXT, project_key TEXT, version_num INT, title TEXT,
+      channel TEXT, filename TEXT, ad_copy TEXT, audit_json TEXT, created_at TEXT);
+    CREATE TABLE approval_gates (issue_key TEXT, version_num INT, brand_approved INT, legal_approved INT);
+    INSERT INTO creative_versions VALUES
+      ('KAN-1', 'KAN', 1, 'Approved', 'story', NULL, '', '{}', '2026-01-01'),
+      ('KAN-2', 'KAN', 1, 'Superseded', 'story', NULL, '', '{}', '2026-01-01'),
+      ('KAN-2', 'KAN', 2, 'New', 'story', NULL, '', '{}', '2026-01-02'),
+      ('KAN-3', 'KAN', 1, 'Pending attachment', 'story', NULL, '', '{}', '2026-01-02');
+    INSERT INTO approval_gates VALUES ('KAN-1', 1, 1, 1), ('KAN-2', 1, 1, 1), ('KAN-3', 2, 0, 0);
+  `);
+  const insert = db.prepare("INSERT INTO creative_versions VALUES (?, 'KAN', 1, 'Recent', 'story', NULL, '', '{}', '2026-02-01')");
+  for (let number = 4; number < 60; number++) insert.run(`KAN-${number}`);
+  assert.equal(db.prepare(ROVO_LIST_SQL).all("KAN", "KAN").some((row) => row.issue_key === "KAN-1"), false);
+  assert.deepEqual(db.prepare(ROVO_APPROVED_LIST_SQL).all("KAN", "KAN").map((row) => row.issue_key), ["KAN-1"]);
+});
+
 test("mixed audit severities keep dimension warnings out of publishing blockers", () => {
   const rules = { ...DEFAULT_BRAND_RULES, sourcePageTitle: "Brand & Ad Guidelines" };
   const warn = { status: "warn", category: "dimensions", message: "Resolution differs" };
@@ -282,9 +303,19 @@ test("mixed audit severities keep dimension warnings out of publishing blockers"
   assert.deepEqual(explain().warningChecks, [warn]);
   assert.deepEqual(explain().publishingBlockers, ["Failed audit check (color): Off-brand color"]);
   assert.equal(explain().readyForPublishing, false);
-  creative.auditResult = withAuditRuleSource({ score: 90, passed: true, findings: [warn] }, rules);
+  creative.auditResult = withAuditRuleSource({
+    score: 90, passed: true, findings: [warn],
+    dimensions: { width: 900, height: 900, format: "PNG" }, dominantColors: ["#0052CC", "#FFFFFF"]
+  }, rules);
   assert.deepEqual(explain().publishingBlockers, []);
   assert.equal(explain().readyForPublishing, true);
+  delete creative.auditResult.dominantColors;
+  assert.equal(explain().readyForPublishing, false);
+  assert.equal(explain().passed, false);
+  assert.match(explain().publishingBlockers[0], /incomplete image measurements/);
+  creative.auditResult.findings.push({ status: "unavailable", category: "contrast", message: "No contrast evidence." });
+  assert.match(explain().publishingBlockers[0], /Unavailable audit check/);
+  assert.equal(explain().unavailableChecks.length, 1);
 });
 
 test("new audit provenance survives storage in the audit JSON and distinguishes live from fallback", (t) => {

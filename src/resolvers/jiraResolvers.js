@@ -35,9 +35,8 @@ const requireIssue = createStudioIssueAccess({
 
 function decodeBase64DataUrl(dataUrl) {
   if (!dataUrl || typeof dataUrl !== "string") return null;
-  const parts = dataUrl.split(",");
-  if (parts.length < 2) return null;
-  return Buffer.from(parts[1], "base64");
+  const match = /^data:image\/(?:png|jpeg);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(dataUrl);
+  return match ? Buffer.from(match[1], "base64") : null;
 }
 
 function makeDemoSvgDataUrl({ bg, accent, title, subtitle, badge }) {
@@ -98,8 +97,6 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
   const filename = payload?.filename || "creative.png";
   const adCopy = payload?.adCopy || "";
   const imageDataUrl = payload?.imageDataUrl || null;
-  const clientDimensions = payload?.clientDimensions || null;
-  const clientColors = payload?.clientColors || null;
 
   const [latest, gate] = await Promise.all([getLatestCreativeVersion(issueKey), getApprovalGate(issueKey)]);
   const nextVersion = Math.max((latest?.versionNum ?? 0) + 1, gate.version);
@@ -107,44 +104,13 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
   const buffer = decodeBase64DataUrl(imageDataUrl);
   const rules = await getActiveBrandRules();
   const auditResult = auditCreative({
-    buffer: clientDimensions ? null : buffer,
+    buffer,
     adCopy,
     channel,
     rules,
-    sampledColorsOverride: Array.isArray(clientColors) && clientColors.length > 0 ? clientColors : null
+    measuredDimensions: payload?.clientDimensions ?? null,
+    sampledColorsOverride: payload?.clientColors ?? []
   });
-
-  if (clientDimensions) {
-    const targetSpec = rules.channelSpecs?.[channel.toLowerCase()] || null;
-    auditResult.dimensions = clientDimensions;
-    auditResult.findings = auditResult.findings.filter((f) => f.category !== "dimensions");
-    if (targetSpec) {
-      if (clientDimensions.width === targetSpec.width && clientDimensions.height === targetSpec.height) {
-        auditResult.findings.unshift({
-          status: "pass",
-          category: "dimensions",
-          message: `Dimensions ${clientDimensions.width}×${clientDimensions.height} (${clientDimensions.format}) match ${channel} spec.`
-        });
-      } else {
-        const targetRatio = targetSpec.width / targetSpec.height;
-        const actualRatio = clientDimensions.width / clientDimensions.height;
-        const ratioDiff = Math.abs(targetRatio - actualRatio);
-        auditResult.findings.unshift({
-          status: ratioDiff < 0.08 ? "warn" : "fail",
-          category: "dimensions",
-          message: `Image is ${clientDimensions.width}×${clientDimensions.height}; ${channel} spec requires ${targetSpec.width}×${targetSpec.height}.`,
-          detail: ratioDiff < 0.08 ? "Aspect ratio matches, but resolution differs." : "Incorrect aspect ratio for target channel."
-        });
-      }
-    }
-    let score = 100;
-    for (const f of auditResult.findings) {
-      if (f.status === "fail") score -= 25;
-      else if (f.status === "warn") score -= 10;
-    }
-    auditResult.score = Math.max(0, Math.min(100, score));
-    auditResult.passed = !auditResult.findings.some((f) => f.status === "fail");
-  }
 
   const saved = await insertCreativeVersion({
     issueKey,
@@ -171,7 +137,7 @@ resolver.define("addImagePin", async ({ payload, context }) => {
   const actor = await getCurrentActor(context);
   return addPin({
     issueKey,
-    version: Number(payload?.version || 1),
+    version: Number(payload?.version),
     xPercent: Number(payload?.xPercent ?? 50),
     yPercent: Number(payload?.yPercent ?? 50),
     author: actor,
@@ -182,7 +148,7 @@ resolver.define("addImagePin", async ({ payload, context }) => {
 resolver.define("togglePin", async ({ payload, context }) => {
   const { issueKey } = await requireIssue({ context, payload, write: true });
   const actor = await getCurrentActor(context);
-  return togglePinResolved(issueKey, payload.pinId, Boolean(payload.resolved), actor);
+  return togglePinResolved(issueKey, Number(payload?.version), payload.pinId, Boolean(payload.resolved), actor);
 });
 
 resolver.define("setApproval", async ({ payload, context }) => {

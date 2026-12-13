@@ -217,10 +217,10 @@ export default function App() {
     }
   };
 
-  const handleTogglePin = async (pinId, resolved) => {
+  const handleTogglePin = async (pinId, version, resolved) => {
     setErrorMsg(null);
     try {
-      await invoke("togglePin", { pinId, resolved });
+      await invoke("togglePin", { pinId, version, resolved });
       await loadData({ silent: true });
     } catch (err) {
       setErrorMsg(err?.message || String(err));

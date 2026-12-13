@@ -11,6 +11,7 @@ const CATEGORY_LABELS = {
 const STATUS_ICON = {
   fail: "✕",
   warn: "!",
+  unavailable: "–",
   pass: "✓"
 };
 
@@ -20,7 +21,7 @@ export default function AuditReport({ creative, brandRules }) {
   const pillClass = score >= 85 ? "pill-green" : score >= 60 ? "pill-amber" : "pill-red";
 
   const findings = [...(audit.findings || [])].sort((a, b) => {
-    const order = { fail: 0, warn: 1, pass: 2 };
+    const order = { fail: 0, unavailable: 1, warn: 2, pass: 3 };
     return (order[a.status] ?? 3) - (order[b.status] ?? 3);
   });
 
@@ -71,7 +72,7 @@ export default function AuditReport({ creative, brandRules }) {
             <div className="audit-row-body">
               <div className="audit-row-top">
                 <span className="audit-cat">{CATEGORY_LABELS[f.category] || f.category}</span>
-                <span className="audit-msg">{f.message}</span>
+                <span className="audit-msg">{f.status === "unavailable" ? "Unavailable — " : ""}{f.message}</span>
               </div>
               {f.detail && <div className="audit-detail">{f.detail}</div>}
             </div>

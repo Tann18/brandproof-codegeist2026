@@ -166,17 +166,20 @@ export async function getPinsForIssue(issueKey, versionNum = null) {
   }));
 }
 
-export async function addPin({ issueKey, version = 1, xPercent, yPercent, author, comment }) {
+export async function addPin({ issueKey, version, xPercent, yPercent, author, comment }) {
+  if (!Number.isSafeInteger(version) || version < 1) throw new Error("Select a creative version first.");
   await ensureSchema();
   const id = makeId("pin");
   const createdAt = nowIso();
-  await sql
+  const result = await sql
     .prepare(
       `INSERT INTO image_pins (id, issue_key, version_num, x_percent, y_percent, author, comment, resolved, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)`
+       SELECT ?, ?, ?, ?, ?, ?, ?, 0, ?
+       WHERE EXISTS (SELECT 1 FROM creative_versions WHERE issue_key = ? AND version_num = ?)`
     )
-    .bindParams(id, issueKey, version, xPercent, yPercent, author, comment, createdAt)
+    .bindParams(id, issueKey, version, xPercent, yPercent, author, comment, createdAt, issueKey, version)
     .execute();
+  if (result.rows.affectedRows === 0) throw new Error("That creative version is unavailable.");
 
   await logAuditEvent({
     issueKey,
@@ -188,12 +191,15 @@ export async function addPin({ issueKey, version = 1, xPercent, yPercent, author
   return { id, issueKey, version, xPercent, yPercent, author, comment, resolved: false, createdAt };
 }
 
-export async function togglePinResolved(issueKey, pinId, resolved, actor = "Reviewer") {
+export async function togglePinResolved(issueKey, version, pinId, resolved, actor = "Reviewer") {
+  if (!Number.isSafeInteger(version) || version < 1) throw new Error("Select a creative version first.");
   await ensureSchema();
-  await sql
-    .prepare(`UPDATE image_pins SET resolved = ? WHERE issue_key = ? AND id = ?`)
-    .bindParams(resolved ? 1 : 0, issueKey, pinId)
+  const result = await sql
+    .prepare(`UPDATE image_pins SET resolved = ? WHERE issue_key = ? AND version_num = ? AND id = ?
+      AND EXISTS (SELECT 1 FROM creative_versions WHERE issue_key = ? AND version_num = ?)`)
+    .bindParams(resolved ? 1 : 0, issueKey, version, pinId, issueKey, version)
     .execute();
+  if (result.rows.affectedRows === 0) throw new Error("The pin could not be changed on this creative version. Refresh and try again.");
   return { id: pinId, resolved: Boolean(resolved), actor };
 }
 

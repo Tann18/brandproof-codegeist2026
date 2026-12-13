@@ -104,6 +104,7 @@ test("auditCreative passes compliant Instagram PNG and fails off-brand creative"
   const compliantPng = makeSolidPng(1080, 1080, [0, 82, 204]);
   const passReport = auditCreative({
     buffer: compliantPng,
+    sampledColorsOverride: ["#0052CC", "#FFFFFF"],
     adCopy: "Launch faster with BrandProof. Terms apply.",
     channel: "instagram",
     rules: DEFAULT_BRAND_RULES
@@ -120,4 +121,19 @@ test("auditCreative passes compliant Instagram PNG and fails off-brand creative"
   });
   assert.equal(failReport.passed, false);
   assert.ok(failReport.score < 50);
+});
+
+test("creative audits block missing or malformed browser measurements and label unavailable checks", () => {
+  const buffer = makeSolidPng(1080, 1080, [0, 82, 204]);
+  const colors = ["#0052CC", "#FFFFFF"];
+  const dimensions = { width: 1080, height: 1080, format: "PNG" };
+  for (const [report, categories] of [
+    [auditCreative({ measuredDimensions: dimensions, sampledColorsOverride: colors }), ["dimensions", "color", "contrast"]],
+    [auditCreative({ buffer, measuredDimensions: { ...dimensions, width: -1 }, sampledColorsOverride: colors }), ["dimensions"]],
+    [auditCreative({ buffer, measuredDimensions: dimensions, sampledColorsOverride: ["invalid"] }), ["color", "contrast"]],
+    [auditCreative({ buffer, measuredDimensions: dimensions, sampledColorsOverride: [colors[0]] }), ["contrast"]]
+  ]) {
+    assert.equal(report.passed, false);
+    assert.deepEqual(report.findings.filter(({ status }) => status === "unavailable").map(({ category }) => category), categories);
+  }
 });

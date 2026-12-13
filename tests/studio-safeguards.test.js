@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { sql } from "@forge/sql";
 import { createStudioIssueAccess, filterVisibleCreatives } from "../src/resolvers/studioAccess.js";
 import {
-  deleteCreativeVersion, getApprovalGate, getCreativeVersions, insertCreativeVersion,
+  addPin, deleteCreativeVersion, getApprovalGate, getCreativeVersions, insertCreativeVersion,
   resetApprovalsForNewVersion, setApprovalRole, togglePinResolved
 } from "../src/db/queries.js";
 
@@ -46,8 +46,9 @@ test("creative writes preserve versions, independent approvals and pending attac
       legal_approved INT, legal_approved_by TEXT, updated_at TEXT
     );
     CREATE TABLE audit_history (id TEXT PRIMARY KEY, issue_key TEXT, actor TEXT, action TEXT, details TEXT, created_at TEXT);
-    CREATE TABLE image_pins (id TEXT PRIMARY KEY, issue_key TEXT, version_num INT, resolved INT);
-    INSERT INTO image_pins VALUES ('other-pin', 'KAN-2', 1, 0);
+    CREATE TABLE image_pins (id TEXT PRIMARY KEY, issue_key TEXT, version_num INT, resolved INT,
+      x_percent REAL, y_percent REAL, author TEXT, comment TEXT, created_at TEXT);
+    INSERT INTO image_pins (id, issue_key, version_num, resolved) VALUES ('other-pin', 'KAN-2', 1, 0);
   `);
   t.mock.method(sql, "executeDDL", async () => {});
   t.mock.method(sql, "prepare", (query) => ({
@@ -94,6 +95,12 @@ test("creative writes preserve versions, independent approvals and pending attac
   await approvals(3);
   gate = await getApprovalGate(issueKey);
   assert.deepEqual([gate.version, gate.brandApprovedBy, gate.legalApprovedBy], [3, "Brand", "Legal"]);
-  await togglePinResolved(issueKey, "other-pin", true);
+  await assert.rejects(togglePinResolved(issueKey, 3, "other-pin", true), /could not be changed/);
   assert.equal(db.prepare("SELECT resolved FROM image_pins WHERE id = 'other-pin'").get().resolved, 0);
+  const draftPin = { issueKey, xPercent: 12, yPercent: 30, author: "Brand", comment: "Check headline" };
+  await assert.rejects(addPin({ ...draftPin, version: 99 }), /creative version is unavailable/);
+  const historical = await addPin({ ...draftPin, version: 2 });
+  await assert.rejects(togglePinResolved(issueKey, 3, historical.id, true), /could not be changed/);
+  await togglePinResolved(issueKey, 2, historical.id, true);
+  assert.equal(db.prepare("SELECT resolved FROM image_pins WHERE id = ?").get(historical.id).resolved, 1);
 });

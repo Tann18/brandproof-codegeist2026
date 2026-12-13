@@ -83,7 +83,7 @@ export function createRovoActionHandler(deps = {}) {
         });
       }
 
-      const all = await listCreatives(rawProject);
+      const all = await listCreatives(rawProject, true);
       const candidates = all.map((c) => stripHeavyFields(c)).filter((c) => c.fullyApproved);
       const keys = [...new Set(candidates.map((c) => c.issueKey).filter((k) => ISSUE_KEY_RE.test(k)))];
       const visible = keys.length > 0 ? await getVisibleIssues(keys) : new Set();

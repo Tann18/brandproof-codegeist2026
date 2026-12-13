@@ -5,7 +5,7 @@ export const APPROVED_ASSET_BATCH_SIZE = 50;
 
 // A gate only belongs to its exact version. A newer creative can exist even
 // before the Jira audit resolver has finished resetting the gate.
-const APPROVED_CURRENT_VERSION = `
+export const APPROVED_CURRENT_VERSION = `
   FROM creative_versions cv
   JOIN approval_gates ag ON ag.issue_key = cv.issue_key AND ag.version_num = cv.version_num
   WHERE ag.brand_approved = 1 AND ag.legal_approved = 1

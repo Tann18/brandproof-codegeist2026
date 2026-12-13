@@ -1,5 +1,6 @@
 import { FALLBACK_SOURCE_TITLE, RULEBOOK_TITLE } from "../confluence/ruleParser.js";
 import { isApprovalVersionCurrent } from "../engine/approvalGate.js";
+import { validImageColors, validImageDimensions } from "../engine/auditCreative.js";
 
 export function describeRuleSource(title) {
   const kind = title === RULEBOOK_TITLE ? "live" : title === FALLBACK_SOURCE_TITLE ? "fallback" : "unknown";
@@ -34,6 +35,7 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
   const findings = Array.isArray(auditResult?.findings) ? auditResult.findings : [];
   const failedChecks = findings.filter((finding) => finding?.status === "fail");
   const warningChecks = findings.filter((finding) => finding?.status === "warn");
+  const unavailableChecks = findings.filter((finding) => finding?.status === "unavailable");
   const auditRuleSource = describeRuleSource(auditResult?.rulesSourcePageTitle);
   const blockers = [];
   if (requiresReaudit) {
@@ -46,8 +48,14 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
   if (!hasAudit) blockers.push("No valid saved audit result is available.");
   else if (failedChecks.length > 0) {
     for (const check of failedChecks) blockers.push(`Failed audit check (${check.category}): ${check.message}`);
-  } else if (!auditResult.passed) {
+  } else if (!auditResult.passed && unavailableChecks.length === 0) {
     blockers.push("The saved audit is marked failed. Details of its failed checks are unavailable.");
+  }
+  if (unavailableChecks.length > 0) {
+    for (const check of unavailableChecks) blockers.push(`Unavailable audit check (${check.category}): ${check.message}`);
+  } else if (hasAudit && auditResult.passed &&
+      (!validImageDimensions(auditResult.dimensions) || validImageColors(auditResult.dominantColors).length < 2)) {
+    blockers.push("The saved audit has incomplete image measurements. Run a fresh audit before publishing.");
   }
   if (auditRuleSource.kind === "fallback" || currentSource.kind === "fallback") {
     blockers.push("Live Confluence guidelines have not been verified for this publishing decision.");
@@ -64,12 +72,14 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
     issueKey, projectKey, versionNum, title, channel, filename, createdAt,
     auditAvailable: hasAudit,
     score: hasAudit ? auditResult.score : null,
-    passed: hasAudit ? auditResult.passed : null,
+    passed: hasAudit ? (auditResult.passed && unavailableChecks.length === 0 &&
+      validImageDimensions(auditResult.dimensions) && validImageColors(auditResult.dominantColors).length >= 2) : null,
     dimensions: auditResult?.dimensions || null,
     dominantColors: auditResult?.dominantColors || [],
     findings,
     failedChecks,
     warningChecks,
+    unavailableChecks,
     auditRuleSource,
     gateVersion,
     brandApproved,

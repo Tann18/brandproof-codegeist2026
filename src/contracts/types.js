@@ -12,7 +12,7 @@
  * @property {string|null} sourcePageTitle - Confluence page title where rules were parsed from
  *
  * @typedef {Object} AuditFinding
- * @property {"pass"|"warn"|"fail"} status
+ * @property {"pass"|"warn"|"fail"|"unavailable"} status
  * @property {"dimensions"|"color"|"contrast"|"copy"|"disclaimer"} category
  * @property {string} message
  * @property {string=} detail
