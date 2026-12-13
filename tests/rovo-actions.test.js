@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { createRovoActionHandler } from "../src/rovo/index.js";
 import { FALLBACK_SOURCE_TITLE } from "../src/confluence/ruleParser.js";
-import { ruleSignature } from "../src/confluence/ruleSignature.js";
+import { ruleSignature, withAuditRuleSource } from "../src/confluence/ruleSignature.js";
+import { describeCreative } from "../src/rovo/evidence.js";
 import { ROVO_ISSUE_SQL, ROVO_LIST_SQL } from "../src/db/rovoQueries.js";
 import { DEFAULT_BRAND_RULES } from "../src/contracts/types.js";
 
@@ -265,6 +266,45 @@ test("Rovo SQL uses the latest version and reads approval state without image pa
   assert.equal(issue.image_data_url, undefined);
   assert.deepEqual(db.prepare(ROVO_LIST_SQL).all("KAN", "KAN").map((row) => row.version_num), [2]);
   assert.equal(db.prepare(ROVO_LIST_SQL).all(null, null).length, 2);
+});
+
+test("mixed audit severities keep dimension warnings out of publishing blockers", () => {
+  const rules = { ...DEFAULT_BRAND_RULES, sourcePageTitle: "Brand & Ad Guidelines" };
+  const warn = { status: "warn", category: "dimensions", message: "Resolution differs" };
+  const fail = { status: "fail", category: "color", message: "Off-brand color" };
+  const creative = {
+    issueKey: "KAN-1", versionNum: 1,
+    gate: { version: 1, brandApproved: true, legalApproved: true },
+    auditResult: withAuditRuleSource({ score: 65, passed: false, findings: [warn, fail] }, rules)
+  };
+  const explain = () => describeCreative(creative, { kind: "live" }, ruleSignature(rules));
+  assert.deepEqual(explain().failedChecks, [fail]);
+  assert.deepEqual(explain().warningChecks, [warn]);
+  assert.deepEqual(explain().publishingBlockers, ["Failed audit check (color): Off-brand color"]);
+  assert.equal(explain().readyForPublishing, false);
+  creative.auditResult = withAuditRuleSource({ score: 90, passed: true, findings: [warn] }, rules);
+  assert.deepEqual(explain().publishingBlockers, []);
+  assert.equal(explain().readyForPublishing, true);
+});
+
+test("new audit provenance survives storage in the audit JSON and distinguishes live from fallback", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec("CREATE TABLE creative_versions (issue_key TEXT, audit_json TEXT)");
+  const insert = db.prepare("INSERT INTO creative_versions VALUES (?, ?)");
+  const read = db.prepare("SELECT audit_json FROM creative_versions WHERE issue_key = ?");
+  for (const [key, title, kind] of [
+    ["KAN-1", "Brand & Ad Guidelines", "live"], ["KAN-2", FALLBACK_SOURCE_TITLE, "fallback"]
+  ]) {
+    const rules = { ...DEFAULT_BRAND_RULES, sourcePageTitle: title };
+    const audit = { score: 100, passed: true, findings: [] };
+    insert.run(key, JSON.stringify(withAuditRuleSource(audit, rules)));
+    const stored = JSON.parse(read.get(key).audit_json);
+    const creative = { issueKey: key, versionNum: 1, auditResult: stored };
+    assert.equal(stored.rulesSignature, ruleSignature(rules));
+    assert.deepEqual(describeCreative(creative).auditRuleSource, { kind, title });
+    assert.equal(audit.rulesSourcePageTitle, undefined);
+  }
 });
 
 test("check-creative-compliance fails closed on inaccessible or invalid issueKey", async () => {

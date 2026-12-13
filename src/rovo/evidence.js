@@ -31,6 +31,9 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
     : legalApproved ? "Waiting on Brand Sign-Off"
     : "Waiting on Brand + Legal Sign-Off";
   const hasAudit = Number.isFinite(auditResult?.score) && typeof auditResult?.passed === "boolean";
+  const findings = Array.isArray(auditResult?.findings) ? auditResult.findings : [];
+  const failedChecks = findings.filter((finding) => finding?.status === "fail");
+  const warningChecks = findings.filter((finding) => finding?.status === "warn");
   const auditRuleSource = describeRuleSource(auditResult?.rulesSourcePageTitle);
   const blockers = [];
   if (requiresReaudit) {
@@ -41,7 +44,11 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
     blockers.push(approvalStatus);
   }
   if (!hasAudit) blockers.push("No valid saved audit result is available.");
-  else if (!auditResult.passed) blockers.push("The saved audit has failing checks.");
+  else if (failedChecks.length > 0) {
+    for (const check of failedChecks) blockers.push(`Failed audit check (${check.category}): ${check.message}`);
+  } else if (!auditResult.passed) {
+    blockers.push("The saved audit is marked failed. Details of its failed checks are unavailable.");
+  }
   if (auditRuleSource.kind === "fallback" || currentSource.kind === "fallback") {
     blockers.push("Live Confluence guidelines have not been verified for this publishing decision.");
   }
@@ -60,7 +67,9 @@ export function describeCreative(creative, currentSource = { kind: "unknown" }, 
     passed: hasAudit ? auditResult.passed : null,
     dimensions: auditResult?.dimensions || null,
     dominantColors: auditResult?.dominantColors || [],
-    findings: Array.isArray(auditResult?.findings) ? auditResult.findings : [],
+    findings,
+    failedChecks,
+    warningChecks,
     auditRuleSource,
     gateVersion,
     brandApproved,

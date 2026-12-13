@@ -76,7 +76,12 @@ modules:
         prices, guarantees, or legal obligations. Scan proposed wording before
         saying it passes the copy check. Label it as a suggestion for review.
 
-        Use the returned approval state, pending version and publishing blockers.
+        Use the returned approval state, pending version and publishingBlockers.
+        In a readiness summary, list audit failures only from failedChecks.
+        Label every item in warningChecks as a warning or suggested improvement
+        under a separate heading. A warning can reduce the score, but a warning
+        alone does not fail the audit or block publishing. Preserve each finding's
+        severity everywhere you mention it, including in recommendations.
         If a new version is pending, tell the user to audit it and get both
         approvals in Jira. Distinguish dual sign-off from readiness to publish.
         Say ready only when the issue audit explicitly reports readyForPublishing.

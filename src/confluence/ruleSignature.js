@@ -14,3 +14,11 @@ export function ruleSignature(rules) {
   ];
   return createHash("sha256").update(JSON.stringify(effectiveRules)).digest("hex");
 }
+
+export function withAuditRuleSource(auditResult, rules) {
+  return {
+    ...auditResult,
+    rulesSourcePageTitle: rules.sourcePageTitle,
+    rulesSignature: ruleSignature(rules)
+  };
+}
