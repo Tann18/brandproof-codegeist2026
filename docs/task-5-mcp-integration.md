@@ -46,11 +46,36 @@ The read-only follow-up found only `DESIGN-1` among the recent creatives visible
 
 Final regression checks passed on 13 December 2026. All 60 tests passed, including the rulebook, approval reset, gallery, Copilot, and MCP regression tests. The production UI build, project lint, Forge lint, and `git diff --check` passed.
 
-## Shared rollout
+## Shared deployment
 
-1. After explicit approval, fetch GitHub and confirm the feature branch still contains the latest `origin/main` and the source of the active shared release. The 13 December preflight confirmed both `b7df3b9` and Task 4 source `e862040` are included. Forge showed no deployment after the recorded Task 4 release `3.15.0` and reported the existing linked Jira and Confluence installation as up to date.
-2. Build and deploy the approved feature-branch commit to Forge `development` for `brandproof-dev.atlassian.net`. Verify the existing linked installation and `BRANDPROOF_RULEBOOK_PAGE_ID=917506` before and after. Task 5 adds no scopes, storage migration, or dependencies. Keep the current installation in place. If a regression requires rollback, redeploy the recorded Task 4 source `e862040` to the same environment.
-3. In Atlassian Administration, verify which BrandProof tools are exposed for the shared installation. A shared site admin must enable the three tools if they are off before testing external MCP. Authenticate in the extension and select the shared site explicitly. Run compliance and guidelines-only calls on a known shared issue, and use a visible approved asset and an issue with unresolved pins if available. Compare the results with Studio and the Confluence gallery.
-4. Check shared Forge logs after testing and record the deployed version and live results. Task 4's shared browser test for BrandProof Copilot in Rovo Chat remains pending until Tanmay restores Rovo access for Ishita.
+With Ishita's approval, Forge deployed `3bee3efb22e807ca049a817266f5e3be1c483f28` from `feat/ishita-track-b` to `development` on 13 December 2026 at 14:46:40 IST as version `3.16.0`. Git ancestry checks confirmed that the commit includes the latest GitHub main (`b7df3b9`) and the previous shared release source (`e862040`). All 60 tests, project lint, Forge lint, and the production UI build passed again.
+
+Forge marked deployment **Success** and reported the original linked installation `9c3ad377-fb5e-4f4c-ad1f-6d1c7a2278b6` on `brandproof-dev.atlassian.net` as **Up-to-date**, with Jira as the required product and Confluence linked. The rulebook setting remains `917506` in shared development and `3309579` in `ishita-dev`. The minor release kept the same installation and included no scope changes or database migration. The initial post-deployment log query returned no entries. For a code rollback if needed, rebuild and redeploy source `e862040` to `development` with the existing linked installation.
+
+### Enable the shared tools and connect VS Code
+
+1. An organization admin opens [Atlassian Administration](https://admin.atlassian.com/), selects the organization, then opens **Apps → Sites → brandproof-dev.atlassian.net → Connected apps**. Select the existing **BrandProof** app and choose **View app details → Tools**. Enable external access for **Check Creative Compliance**, **List Approved Assets**, and **Get Pending Feedback Pins**. [Atlassian Forge external client setup](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/#connect-to-a-third-party-ai-client-preview)
+2. The following separate entry was added to the local Codex `config.toml`. The existing `brandproof-isolated` entry remains in place. On another machine, add the entry in the Codex gear menu under **MCP servers** as a **Streamable HTTP** server, or use this TOML in the local Codex config.
+
+   ```toml
+   [mcp_servers.brandproof-shared]
+   url = "https://mcp.atlassian.com/forge/c9089565-21f7-4fe3-8c41-cf0e5f7230ce"
+   ```
+
+3. Reload VS Code using **Developer: Reload Window**, then open **Codex settings → MCP servers** and select **Authenticate** for `brandproof-shared`. In the browser, choose **brandproof-dev.atlassian.net** and finish OAuth with a user who can view the test Jira issue and MFS rulebook. Both entries use the app endpoint, and the OAuth site choice identifies the installation. [Codex extension MCP setup](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
+4. In a new Codex chat, type `/mcp` and confirm all three tools appear under `brandproof-shared`. Ask Codex to use that server explicitly for every test. If only isolated tools appear or discovery is empty, check the OAuth site choice and the tool settings on the shared site.
+
+### Shared MCP smoke test
+
+Use [KAN-1](https://brandproof-dev.atlassian.net/browse/KAN-1) if it has an accessible saved audit, or substitute another shared issue and its project key. Compare the actual tool outputs with Jira and Confluence.
+
+| Tool and arguments | Expected result |
+| --- | --- |
+| `check-creative-compliance` with `{"issueKey":"KAN-1"}` | Latest saved version, score, findings, and approval status match BrandProof Studio. The current rule source is LIVE — Brand & Ad Guidelines. If the saved audit predates rule-source tracking, its saved source may be unknown. |
+| `check-creative-compliance` with `{"guidelinesOnly":true}` | Live rules match the [MFS rulebook](https://brandproof-dev.atlassian.net/wiki/spaces/MFS/pages/917506/Brand+Ad+Guidelines). The result contains neither an issue audit nor a campaign summary. |
+| `list-approved-assets` with `{"projectKey":"KAN"}` | A visible, recent, latest dual-approved creative matches its gallery card. A superseded creative or one awaiting re-audit is excluded. Use a known dual-approved issue for a populated check. |
+| `get-pending-pins` with `{"issueKey":"KAN-1"}` | Unresolved pins match Studio, with `isLatestVersion` indicating which apply to the current creative. Use an issue with an existing unresolved pin for a populated check. |
+
+Also check that a saved Jira audit and its approvals remain visible in Studio and that the Confluence gallery renders. Shared MCP exposure, OAuth, and browser smoke results are pending. Task 4's shared BrandProof Copilot test in Rovo Chat remains pending until Tanmay restores Rovo access for Ishita.
 
 [Atlassian Forge MCP reference](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-mcp/) · [Atlassian external client setup](https://developer.atlassian.com/platform/forge/build-a-hello-world-rovo-mcp/) · [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=ide)
