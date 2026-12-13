@@ -14,6 +14,15 @@ function normalizeKey(value) {
   return typeof value === "string" ? value.trim().toUpperCase() : "";
 }
 
+function readActionInputs(payload) {
+  const value = payload?.inputs === undefined ? payload ?? {} : payload.inputs;
+  return value && typeof value === "object" && !Array.isArray(value) ? value : null;
+}
+
+function invalidInput(action, error, details) {
+  return { action, errorCode: "INVALID_INPUT", error, ...details };
+}
+
 function stripHeavyFields(creative, source, signature) {
   return {
     ...describeCreative(creative, source, signature),
@@ -61,18 +70,17 @@ export function createRovoActionHandler(deps = {}) {
 
   async function handleAction(payload = {}, context = {}, boundAction = null) {
     const actionKey = boundAction || resolveActionKey(payload, context);
-    const inputs = payload?.inputs && typeof payload.inputs === "object" ? payload.inputs : payload || {};
+    const inputs = readActionInputs(payload);
+    if (!inputs) return invalidInput(actionKey, "Supply tool arguments as a JSON object.");
     const issueInput = inputs.issueKey ?? payload?.context?.jira?.issueKey;
 
     if (actionKey === "list-approved-assets") {
       const rawProject = inputs.projectKey == null ? null : normalizeKey(inputs.projectKey);
       if (rawProject !== null && !PROJECT_KEY_RE.test(rawProject)) {
-        return {
-          action: "list-approved-assets",
-          error: "Invalid Jira projectKey format.",
+        return invalidInput(actionKey, "Invalid Jira projectKey format.", {
           approvedCount: 0,
           assets: []
-        };
+        });
       }
 
       const all = await listCreatives(rawProject);
@@ -94,12 +102,10 @@ export function createRovoActionHandler(deps = {}) {
     if (actionKey === "get-pending-pins") {
       const issueKey = normalizeKey(issueInput);
       if (!issueKey || !ISSUE_KEY_RE.test(issueKey)) {
-        return {
-          action: "get-pending-pins",
-          error: "A valid Jira issueKey is required (e.g., KAN-1).",
+        return invalidInput(actionKey, "A valid Jira issueKey is required (e.g., KAN-1).", {
           pendingCount: 0,
           pins: []
-        };
+        });
       }
 
       const visible = await getVisibleIssues([issueKey]);
@@ -107,6 +113,7 @@ export function createRovoActionHandler(deps = {}) {
         return {
           action: "get-pending-pins",
           issueKey,
+          errorCode: "ISSUE_UNAVAILABLE",
           error: `Issue ${issueKey} was not found or you do not have permission to view it.`,
           pendingCount: 0,
           pins: []
@@ -139,25 +146,35 @@ export function createRovoActionHandler(deps = {}) {
     }
 
     if (actionKey !== "check-creative-compliance") {
-      return { error: "Unknown BrandProof action." };
+      return { errorCode: "UNKNOWN_ACTION", error: "Unknown BrandProof action." };
     }
-    const issueKey = normalizeKey(issueInput);
+    if (inputs.guidelinesOnly != null && typeof inputs.guidelinesOnly !== "boolean") {
+      return invalidInput(actionKey, "guidelinesOnly must be a boolean.");
+    }
+    if (inputs.adCopy != null && typeof inputs.adCopy !== "string") {
+      return invalidInput(actionKey, "adCopy must be text.");
+    }
+    const guidelinesOnly = inputs.guidelinesOnly === true;
     const adCopy = typeof inputs.adCopy === "string" ? inputs.adCopy.trim() : "";
+    if (guidelinesOnly && (inputs.issueKey != null || adCopy)) {
+      return invalidInput(actionKey, "Use guidelinesOnly without issueKey or adCopy.");
+    }
+    // A guidelines-only call never inherits an ambient Jira issue from Rovo.
+    const auditIssueInput = guidelinesOnly ? null : issueInput;
+    const issueKey = normalizeKey(auditIssueInput);
 
-    if (issueInput != null && !ISSUE_KEY_RE.test(issueKey)) {
-      return {
-        action: "check-creative-compliance",
-        error: "Invalid Jira issueKey format (expected e.g. KAN-1)."
-      };
+    if (auditIssueInput != null && !ISSUE_KEY_RE.test(issueKey)) {
+      return invalidInput(actionKey, "Invalid Jira issueKey format (expected e.g. KAN-1).");
     }
     if (adCopy.length > 5000) {
-      return { action: actionKey, error: "Use ad copy of 5,000 characters or fewer." };
+      return invalidInput(actionKey, "Use ad copy of 5,000 characters or fewer.");
     }
     if (issueKey && !(await getVisibleIssues([issueKey])).has(issueKey)) {
       return {
         action: actionKey,
         issueAudit: {
           issueKey, found: false,
+          errorCode: "ISSUE_UNAVAILABLE",
           error: `Issue ${issueKey} was not found or you do not have permission to view it.`
         }
       };
@@ -189,6 +206,7 @@ export function createRovoActionHandler(deps = {}) {
         response.issueAudit = {
           issueKey,
           found: false,
+          errorCode: "NO_AUDIT",
           message: `No creative has been audited on ${issueKey} yet.`
         };
       } else {
@@ -211,7 +229,7 @@ export function createRovoActionHandler(deps = {}) {
       return response;
     }
 
-    if (!adCopy && inputs.guidelinesOnly !== true) {
+    if (!adCopy && !guidelinesOnly) {
       const all = await listCreatives(null);
       const keys = [...new Set(all.map((c) => c.issueKey).filter((k) => ISSUE_KEY_RE.test(k)))];
       const visible = keys.length > 0 ? await getVisibleIssues(keys) : new Set();
@@ -234,13 +252,21 @@ export function createRovoActionHandler(deps = {}) {
     } catch {
       return {
         action: boundAction || resolveActionKey(payload, context),
-        error: "BrandProof could not verify access or read the requested data. Try again from Jira while signed in."
+        errorCode: "ACTION_UNAVAILABLE",
+        error: "BrandProof could not verify access or read the requested data. Check your Jira access or Atlassian connection, then try again."
       };
     }
   };
 }
 
 export const handleRovoAction = createRovoActionHandler();
-export const checkCreativeCompliance = (payload, context) => handleRovoAction(payload, context, "check-creative-compliance");
-export const listApprovedAssets = (payload, context) => handleRovoAction(payload, context, "list-approved-assets");
-export const getPendingPins = (payload, context) => handleRovoAction(payload, context, "get-pending-pins");
+
+export function bindBrandProofTools(handler) {
+  return {
+    checkCreativeCompliance: (payload, context) => handler(payload, context, "check-creative-compliance"),
+    listApprovedAssets: (payload, context) => handler(payload, context, "list-approved-assets"),
+    getPendingPins: (payload, context) => handler(payload, context, "get-pending-pins")
+  };
+}
+
+export const { checkCreativeCompliance, listApprovedAssets, getPendingPins } = bindBrandProofTools(handleRovoAction);

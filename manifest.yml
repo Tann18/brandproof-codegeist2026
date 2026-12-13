@@ -105,7 +105,7 @@ modules:
       name: Check Creative Compliance
       function: rovo-check-compliance
       actionVerb: GET
-      description: Read the latest saved creative audit and approvals for a Jira issue, fetch current guidelines, or scan proposed ad copy.
+      description: Read the latest saved audit, approvals and publishing blockers for a Jira issue. Can also check proposed copy or read current rules.
       inputs:
         issueKey:
           title: Jira Issue Key
@@ -121,12 +121,12 @@ modules:
           title: Guidelines only
           type: boolean
           required: false
-          description: Set true to fetch current guidelines without listing creatives.
+          description: Set true to fetch guidelines only. Omit issueKey and adCopy for this mode.
     - key: list-approved-assets
       name: List Approved Assets
       function: rovo-list-assets
       actionVerb: GET
-      description: "Lists all campaign creatives approved by both Brand and Legal."
+      description: Lists recent Jira-visible creatives with both approvals on their latest version. Results may be limited.
       inputs:
         projectKey:
           title: Project Key
@@ -137,7 +137,7 @@ modules:
       name: Get Pending Feedback Pins
       function: rovo-pending-pins
       actionVerb: GET
-      description: "Lists unresolved visual feedback pins on campaign creatives."
+      description: Lists unresolved pins for a Jira issue the caller can view, including whether each pin is on the latest version.
       inputs:
         issueKey:
           title: Jira Issue Key

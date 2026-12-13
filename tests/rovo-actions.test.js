@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
-import { createRovoActionHandler } from "../src/rovo/index.js";
+import { bindBrandProofTools, createRovoActionHandler } from "../src/rovo/index.js";
 import { FALLBACK_SOURCE_TITLE } from "../src/confluence/ruleParser.js";
 import { ruleSignature, withAuditRuleSource } from "../src/confluence/ruleSignature.js";
 import { describeCreative } from "../src/rovo/evidence.js";
@@ -364,4 +364,70 @@ test("get-pending-pins returns unresolved pins with latest-version flag and enfo
   const denied = await handler({ actionKey: "get-pending-pins", inputs: { issueKey: "SECRET-9" } });
   assert.equal(denied.pendingCount, 0);
   assert.match(denied.error, /permission/i);
+});
+
+test("the MCP tool entry points accept direct arguments and keep their declared routing", async () => {
+  const tools = bindBrandProofTools(makeFixtureDeps());
+  const approval = await tools.listApprovedAssets({ projectKey: "KAN", actionKey: "get-pending-pins" });
+  assert.equal(approval.action, "list-approved-assets");
+  assert.equal(approval.approvedCount, 1);
+  const pins = await tools.getPendingPins({ issueKey: "KAN-1", context: { moduleKey: "list-approved-assets" } });
+  assert.equal(pins.action, "get-pending-pins");
+  assert.equal(pins.pendingCount, 2);
+  const audit = await tools.checkCreativeCompliance({ issueKey: "KAN-1", adCopy: "Save 20% today" });
+  assert.equal(audit.issueAudit.versionNum, 2);
+  assert.equal(audit.adCopyScan.passed, false);
+});
+
+test("guidelines-only never looks up the ambient Jira issue or returns a creative summary", async () => {
+  const tools = bindBrandProofTools(makeFixtureDeps({
+    getVisibleIssueKeys: async () => assert.fail("guidelines-only checked issue permissions"),
+    getRovoCreative: async () => assert.fail("guidelines-only read issue storage"),
+    listRovoCreatives: async () => assert.fail("guidelines-only read campaign storage")
+  }));
+  const result = await tools.checkCreativeCompliance({
+    guidelinesOnly: true,
+    context: { jira: { issueKey: "KAN-1" } }
+  });
+  assert.equal(result.guidelines.source.kind, "live");
+  assert.equal("issueAudit" in result, false);
+  assert.equal("summary" in result, false);
+});
+
+test("malformed MCP tool arguments fail predictably before any lookup", async () => {
+  const tools = bindBrandProofTools(makeFixtureDeps({
+    getVisibleIssueKeys: async () => assert.fail("invalid call checked permissions"),
+    getActiveBrandRules: async () => assert.fail("invalid call read guidelines"),
+    listRovoCreatives: async () => assert.fail("invalid call read campaign data")
+  }));
+  for (const input of [
+    { guidelinesOnly: "true" }, { adCopy: { text: "Save 20%" } },
+    { guidelinesOnly: true, issueKey: "KAN-1" }, { guidelinesOnly: true, adCopy: "Save 20%" },
+    { adCopy: "x".repeat(5001) }, { inputs: [] }
+  ]) {
+    assert.equal((await tools.checkCreativeCompliance(input)).errorCode, "INVALID_INPUT");
+  }
+  assert.equal((await tools.listApprovedAssets({ projectKey: 123 })).errorCode, "INVALID_INPUT");
+  assert.equal((await tools.getPendingPins({})).errorCode, "INVALID_INPUT");
+});
+
+test("MCP cannot disclose issue details using spoofed context or an unavailable Jira session", async () => {
+  const tools = bindBrandProofTools(makeFixtureDeps({
+    getRovoCreative: async () => assert.fail("restricted issue read reached SQL"),
+    getPinsForIssue: async () => assert.fail("restricted pins read reached SQL")
+  }));
+  const hidden = await tools.checkCreativeCompliance({
+    issueKey: "SECRET-9", context: { accountId: "forged-owner", jira: { issueKey: "KAN-1" } }
+  });
+  assert.equal(hidden.issueAudit.errorCode, "ISSUE_UNAVAILABLE");
+  assert.equal("guidelines" in hidden, false);
+  const pins = await tools.getPendingPins({ issueKey: "SECRET-9" });
+  assert.equal(pins.errorCode, "ISSUE_UNAVAILABLE");
+  assert.deepEqual(pins.pins, []);
+  const disconnected = bindBrandProofTools(makeFixtureDeps({
+    getVisibleIssueKeys: async () => { throw new Error("authorization detail"); }
+  }));
+  const result = await disconnected.checkCreativeCompliance({ issueKey: "KAN-1" });
+  assert.equal(result.errorCode, "ACTION_UNAVAILABLE");
+  assert.doesNotMatch(JSON.stringify(result), /authorization detail/);
 });
