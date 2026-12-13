@@ -3,6 +3,7 @@ const Resolver = ResolverPkg.default || ResolverPkg;
 import api, { route } from "@forge/api";
 import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
+import { ruleSignature } from "../confluence/ruleSignature.js";
 import {
   addPin,
   deleteCreativeVersion,
@@ -94,7 +95,6 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
 
   const buffer = decodeBase64DataUrl(imageDataUrl);
   const rules = await getActiveBrandRules();
-  console.log("[BrandProof] Audit rules:", JSON.stringify({ source: rules.sourcePageTitle, bannedPhrases: rules.bannedPhrases, adCopy }));
   const auditResult = auditCreative({
     buffer: clientDimensions ? null : buffer,
     adCopy,
@@ -102,6 +102,8 @@ resolver.define("auditAndSaveCreative", async ({ payload, context }) => {
     rules,
     sampledColorsOverride: Array.isArray(clientColors) && clientColors.length > 0 ? clientColors : null
   });
+  auditResult.rulesSourcePageTitle = rules.sourcePageTitle;
+  auditResult.rulesSignature = ruleSignature(rules);
 
   if (clientDimensions) {
     const targetSpec = rules.channelSpecs?.[channel.toLowerCase()] || null;

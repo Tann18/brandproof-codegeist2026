@@ -45,6 +45,7 @@ export function scanAdCopy(adCopy, rules = DEFAULT_BRAND_RULES) {
       status: "fail",
       category: "copy",
       message: `Prohibited claim detected: ${bannedFound.map((p) => `"${p}"`).join(", ")}`,
+      bannedPhrases: bannedFound,
       detail: `Blocked by ${rules.sourcePageTitle || "Brand Guidelines"}.`
     });
   } else {
@@ -66,6 +67,7 @@ export function scanAdCopy(adCopy, rules = DEFAULT_BRAND_RULES) {
         status: "fail",
         category: "disclaimer",
         message: `Promotional claim requires disclaimer: ${missing.map((d) => `"${d}"`).join(", ")}`,
+        missingDisclaimers: missing,
         detail: "Add required legal disclaimer text to the ad copy."
       });
     } else {

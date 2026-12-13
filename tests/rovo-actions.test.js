@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { createRovoActionHandler } from "../src/rovo/index.js";
+import { FALLBACK_SOURCE_TITLE } from "../src/confluence/ruleParser.js";
+import { ruleSignature } from "../src/confluence/ruleSignature.js";
+import { ROVO_ISSUE_SQL, ROVO_LIST_SQL } from "../src/db/rovoQueries.js";
 import { DEFAULT_BRAND_RULES } from "../src/contracts/types.js";
 
 function makeFixtureDeps(overrides = {}) {
@@ -22,7 +26,10 @@ function makeFixtureDeps(overrides = {}) {
       filename: "holiday-v2.png",
       adCopy: "Save 20% today! Terms apply.",
       imageDataUrl: "data:image/png;base64,HUGE_BASE64_BLOB",
-      auditResult: { score: 100, passed: true, findings: [] },
+      auditResult: {
+        score: 100, passed: true, findings: [],
+        rulesSourcePageTitle: rules.sourcePageTitle, rulesSignature: ruleSignature(rules)
+      },
       brandApproved: true,
       legalApproved: true,
       createdAt: "2026-12-09T10:00:00Z"
@@ -97,25 +104,20 @@ function makeFixtureDeps(overrides = {}) {
 
   return createRovoActionHandler({
     getActiveBrandRules: async () => rules,
-    listCampaignCreatives: async (projectKey) =>
-      projectKey ? creatives.filter((c) => c.projectKey === projectKey) : creatives,
-    getCreativeVersions: async (issueKey) =>
-      creatives.filter((c) => c.issueKey === issueKey),
-    getApprovalGate: async (issueKey) => {
+    listRovoCreatives: async (projectKey) =>
+      creatives.filter((c) => !projectKey || c.projectKey === projectKey).map(withGate),
+    getRovoCreative: async (issueKey) => {
       const c = creatives.find((item) => item.issueKey === issueKey);
-      return c
-        ? {
-            issueKey,
-            version: c.versionNum,
-            brandApproved: c.brandApproved,
-            legalApproved: c.legalApproved
-          }
-        : { issueKey, version: 1, brandApproved: false, legalApproved: false };
+      return c ? withGate(c) : null;
     },
     getPinsForIssue: async (issueKey) => pins.filter((p) => p.issueKey === issueKey),
     getVisibleIssueKeys: async (keys) => new Set(keys.filter((k) => !k.startsWith("SECRET-"))),
     ...overrides
   });
+}
+
+function withGate(c) {
+  return { ...c, gate: { version: c.versionNum, brandApproved: c.brandApproved, legalApproved: c.legalApproved } };
 }
 
 test("check-creative-compliance scans adCopy against live Confluence rules", async () => {
@@ -141,8 +143,128 @@ test("check-creative-compliance inspects visible issueKey and strips base64 imag
   assert.equal(res.issueAudit.found, true);
   assert.equal(res.issueAudit.issueKey, "KAN-1");
   assert.equal(res.issueAudit.approvalStatus, "Final Approved");
+  assert.equal(res.issueAudit.readyForPublishing, true);
+  assert.equal(res.issueAudit.auditRuleSource.kind, "live");
   assert.equal(res.issueAudit.openPinsOnLatest, 1);
   assert.equal("imageDataUrl" in res.issueAudit, false);
+});
+
+test("Forge's top-level payload and Jira context select the correct action and issue", async () => {
+  const handler = makeFixtureDeps();
+  const pending = await handler({ context: { moduleKey: "get-pending-pins", jira: { issueKey: "KAN-1" } } });
+  assert.equal(pending.pendingCount, 2);
+  const bound = await handler({ actionKey: "get-pending-pins", context: { moduleKey: "get-pending-pins" } }, {}, "list-approved-assets");
+  assert.equal(bound.action, "list-approved-assets");
+  const unknown = await handler({ actionKey: "wrong" });
+  assert.match(unknown.error, /Unknown/);
+});
+
+test("guidelines-only returns structured current rules and missing disclaimers remain explicit", async () => {
+  const handler = makeFixtureDeps({ listRovoCreatives: async () => assert.fail("guidelines-only read creatives") });
+  const guidelines = await handler({ guidelinesOnly: true });
+  assert.equal(guidelines.guidelines.source.kind, "live");
+  assert.deepEqual(guidelines.guidelines.requiredDisclaimers, ["terms apply"]);
+  assert.ok(guidelines.guidelines.channelSpecs.instagram.width > 0);
+  const copy = await handler({ adCopy: "Super cheap! Save 20% now" });
+  assert.deepEqual(copy.adCopyScan.findings.find((f) => f.category === "copy").bannedPhrases, ["super cheap"]);
+  assert.deepEqual(copy.adCopyScan.findings.find((f) => f.category === "disclaimer").missingDisclaimers, ["terms apply"]);
+});
+
+test("outdated or partial approvals cannot certify publishing or appear as fully approved", async () => {
+  const latest = {
+    issueKey: "KAN-1", versionNum: 2, gate: { version: 3, brandApproved: true, legalApproved: true },
+    auditResult: { score: 100, passed: true, rulesSourcePageTitle: "Brand & Ad Guidelines" }
+  };
+  const handler = makeFixtureDeps({
+    getRovoCreative: async () => latest, listRovoCreatives: async () => [latest]
+  });
+  const { issueAudit: stale } = await handler({ issueKey: "KAN-1" });
+  assert.equal(stale.approvalStatus, "Pending Re-Audit");
+  assert.equal(stale.pendingVersion, 3);
+  assert.equal(stale.brandApproved, false);
+  assert.equal(stale.legalApproved, false);
+  assert.equal(stale.readyForPublishing, false);
+  assert.match(stale.publishingBlockers[0], /attachment reset/i);
+  assert.deepEqual((await handler({ actionKey: "list-approved-assets" })).assets, []);
+  latest.gate = { version: 2, brandApproved: true, legalApproved: false };
+  const partial = (await handler({ issueKey: "KAN-1" })).issueAudit;
+  assert.equal(partial.approvalStatus, "Waiting on Legal Sign-Off");
+  assert.equal(partial.readyForPublishing, false);
+});
+
+test("fallback, legacy and missing audits never report ready, including dual-approved legacy work", async () => {
+  const fallback = makeFixtureDeps({ getActiveBrandRules: async () => ({
+    ...DEFAULT_BRAND_RULES, sourcePageTitle: FALLBACK_SOURCE_TITLE
+  }) });
+  const response = await fallback({ issueKey: "KAN-1" });
+  assert.equal(response.guidelines.source.kind, "fallback");
+  assert.equal(response.issueAudit.auditRuleSource.kind, "live");
+  assert.equal(response.issueAudit.readyForPublishing, false);
+  const legacy = (await makeFixtureDeps()({ issueKey: "KAN-2" })).issueAudit;
+  assert.equal(legacy.auditRuleSource.kind, "unknown");
+  assert.equal(legacy.readyForPublishing, false);
+  assert.equal(legacy.passed, false);
+  const noCreative = await makeFixtureDeps({ getRovoCreative: async () => null })({ issueKey: "KAN-1" });
+  assert.equal(noCreative.issueAudit.found, false);
+  assert.match(noCreative.issueAudit.message, /No creative/);
+});
+
+test("permission failure does not reach SQL or expose operational details", async () => {
+  const handler = makeFixtureDeps({
+    getVisibleIssueKeys: async () => { throw new Error("private credentials error"); },
+    getRovoCreative: async () => assert.fail("permission error read creative"),
+    getPinsForIssue: async () => assert.fail("permission error read pins")
+  });
+  const response = await handler({ issueKey: "KAN-1" });
+  assert.match(response.error, /could not verify access/);
+  assert.doesNotMatch(JSON.stringify(response), /private credentials/);
+});
+
+test("a live copy recheck does not overwrite saved audit evidence but can block readiness", async () => {
+  const latest = {
+    issueKey: "KAN-1", versionNum: 2, adCopy: "This is a super cheap offer. Save $10 now!",
+    gate: { version: 2, brandApproved: true, legalApproved: true },
+    auditResult: { score: 100, passed: true, findings: [], rulesSourcePageTitle: "Brand & Ad Guidelines" }
+  };
+  const response = await makeFixtureDeps({ getRovoCreative: async () => latest })({ issueKey: "KAN-1" });
+  assert.equal(response.issueAudit.score, 100);
+  assert.deepEqual(response.issueAudit.findings, []);
+  assert.equal(response.savedCopyRecheck.passed, false);
+  assert.equal(response.issueAudit.readyForPublishing, false);
+});
+
+test("changed live image rules require a new audit even when copy and approval still pass", async () => {
+  const response = await makeFixtureDeps({ getActiveBrandRules: async () => ({
+    ...DEFAULT_BRAND_RULES, minimumContrastRatio: 7, sourcePageTitle: "Brand & Ad Guidelines",
+    bannedPhrases: ["super cheap", "100% guaranteed"], requiredDisclaimers: ["terms apply"]
+  }) })({ issueKey: "KAN-1" });
+  assert.equal(response.savedCopyRecheck.passed, true);
+  assert.equal(response.issueAudit.fullyApproved, true);
+  assert.equal(response.issueAudit.readyForPublishing, false);
+  assert.ok(response.issueAudit.publishingBlockers.some((blocker) => /guidelines have changed/.test(blocker)));
+});
+
+test("Rovo SQL uses the latest version and reads approval state without image payloads", (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(`
+    CREATE TABLE creative_versions (
+      issue_key TEXT, project_key TEXT, version_num INT, title TEXT, channel TEXT,
+      filename TEXT, ad_copy TEXT, audit_json TEXT, created_at TEXT, image_data_url TEXT
+    );
+    CREATE TABLE approval_gates (issue_key TEXT, version_num INT, brand_approved INT, legal_approved INT);
+    INSERT INTO creative_versions VALUES
+      ('KAN-1', 'KAN', 1, 'Old', 'instagram', NULL, '', '{}', '2026-12-10', 'previous-image'),
+      ('KAN-1', 'KAN', 2, 'New', 'instagram', NULL, '', '{}', '2026-12-09', 'current-image'),
+      ('OTHER-1', 'OTHER', 1, 'Other', 'story', NULL, '', '{}', '2026-12-09', 'other-image');
+    INSERT INTO approval_gates VALUES ('KAN-1', 3, 0, 0);
+  `);
+  const issue = db.prepare(ROVO_ISSUE_SQL).get("KAN-1");
+  assert.equal(issue.version_num, 2);
+  assert.equal(issue.gate_version, 3);
+  assert.equal(issue.image_data_url, undefined);
+  assert.deepEqual(db.prepare(ROVO_LIST_SQL).all("KAN", "KAN").map((row) => row.version_num), [2]);
+  assert.equal(db.prepare(ROVO_LIST_SQL).all(null, null).length, 2);
 });
 
 test("check-creative-compliance fails closed on inaccessible or invalid issueKey", async () => {
