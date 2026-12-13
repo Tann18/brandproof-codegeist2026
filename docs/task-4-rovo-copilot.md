@@ -73,6 +73,6 @@ All 56 regression tests passed, along with the production build, project lint, a
 4. On a disposable issue, save one fresh Studio audit. In Copilot, ask for that issue's latest saved version, score, and recorded rule source. Expect the new version and score to match Studio and the recorded source to be live.
 5. Open the [existing Approved Assets gallery](https://brandproof-dev.atlassian.net/wiki/pages/viewpage.action?pageId=1146881), refresh, and confirm an approved preview and Jira link still work.
 
-Shared browser results are pending.
+Shared browser validation remains pending. Ishita's account currently lacks Rovo access on the shared site. Tanmay is resolving access, after which the same smoke test can resume. Forge confirmed the shared release and original linked installation, and the initial post-deployment log query returned no entries. The isolated browser results above remain the evidence for Copilot behavior.
 
 [Forge Rovo Agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/) · [Forge actions](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/) · [Open the agent in Rovo Chat](https://developer.atlassian.com/platform/forge/build-a-jira-issue-analyst-rovo-agent/#step-6-view-your-agent)
