@@ -59,4 +59,20 @@ Expect a code update to the existing linked Jira and Confluence installation. Ke
 
 After deployment, verify the original installation ID and rulebook setting. On a disposable shared Jira issue, compare Copilot's saved version, score, failures and warnings with Studio. Check the live rule source, approval reset and recovery, and the equivalent gallery appearance. Use a new saved audit to verify persisted provenance without modifying older audit records.
 
+## Shared deployment
+
+On 13 December 2026, Forge deployed commit `e862040943c71388c567fa0dad0db19168fb3f10` to shared `development` on `brandproof-dev.atlassian.net` as version `3.15.0`. Tanmay confirmed his previously deployed changes were committed and included in GitHub main. Ishita accepted that Forge's historical deployment record did not identify the exact commit and authorized this release. The deployment candidate included `origin/main` at `b7df3b9`.
+
+All 56 regression tests passed, along with the production build, project lint, and Forge validation. Forge confirmed the original Jira-required installation `9c3ad377-fb5e-4f4c-ad1f-6d1c7a2278b6` still serves both Jira and Confluence and is up to date. The shared rulebook setting remains `917506`. The deployment did not require installation changes or data migrations.
+
+### Shared browser smoke test
+
+1. Open [KAN-1](https://brandproof-dev.atlassian.net/browse/KAN-1) and note the latest saved version and score in BrandProof Studio. Open **Ask Rovo → Browse agents → BrandProof Copilot**.
+2. Ask “For KAN-1, tell me the latest saved audit version and score, the current rule source, failed publishing checks, and warnings separately.” Compare to Studio. The current source should be **LIVE — Brand & Ad Guidelines**. A legacy audit can still have an unknown saved source. A warning belongs in the warning list only.
+3. Ask “Which approvals are recorded for KAN-1, and is it ready for publishing?” Compare to the Jira approval gate. Copilot can report existing approvals while withholding readiness due to missing provenance or failing checks.
+4. On a disposable issue, save one fresh Studio audit. In Copilot, ask for that issue's latest saved version, score, and recorded rule source. Expect the new version and score to match Studio and the recorded source to be live.
+5. Open the [existing Approved Assets gallery](https://brandproof-dev.atlassian.net/wiki/pages/viewpage.action?pageId=1146881), refresh, and confirm an approved preview and Jira link still work.
+
+Shared browser results are pending.
+
 [Forge Rovo Agent](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/) · [Forge actions](https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/) · [Open the agent in Rovo Chat](https://developer.atlassian.com/platform/forge/build-a-jira-issue-analyst-rovo-agent/#step-6-view-your-agent)
