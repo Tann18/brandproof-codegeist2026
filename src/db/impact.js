@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@forge/sql";
 import { ensureSchema } from "./schema.js";
-import { ruleSignature } from "../confluence/ruleSignature.js";
-import { isLiveRulebook } from "../impact/analysis.js";
+import { advanceRulebookSnapshot, isLiveRulebook } from "../impact/analysis.js";
 
 export async function readRulebookSnapshot() {
   await ensureSchema();
@@ -17,16 +16,17 @@ export async function readRulebookSnapshot() {
 export async function observeRulebook(rules) {
   if (!isLiveRulebook(rules)) return { snapshot: await readRulebookSnapshot(), live: false };
   const existing = await readRulebookSnapshot();
+  const { snapshot: next, changed } = advanceRulebookSnapshot(existing, rules);
   if (!existing) {
     try {
       await sql.prepare("INSERT INTO impact_rulebook_snapshot (id, current_json, previous_json, changed_at) VALUES (1, ?, NULL, ?)")
-        .bindParams(JSON.stringify(rules), new Date().toISOString()).execute();
+        .bindParams(JSON.stringify(next.current), next.changedAt).execute();
     } catch (error) {
       if (error?.context?.debug?.errno !== 1062) throw error;
     }
-  } else if (ruleSignature(existing.current) !== ruleSignature(rules)) {
+  } else if (changed) {
     await sql.prepare("UPDATE impact_rulebook_snapshot SET previous_json = current_json, current_json = ?, changed_at = ? WHERE id = 1")
-      .bindParams(JSON.stringify(rules), new Date().toISOString()).execute();
+      .bindParams(JSON.stringify(next.current), next.changedAt).execute();
   }
   return { snapshot: await readRulebookSnapshot(), live: true };
 }

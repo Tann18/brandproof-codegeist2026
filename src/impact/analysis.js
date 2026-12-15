@@ -8,6 +8,13 @@ export function isLiveRulebook(rules) {
   return Boolean(rules?.sourcePageTitle && rules.sourcePageTitle !== FALLBACK_SOURCE_TITLE);
 }
 
+export function advanceRulebookSnapshot(existing, rules, changedAt = new Date().toISOString()) {
+  if (!isLiveRulebook(rules) || existing && ruleSignature(existing.current) === ruleSignature(rules)) {
+    return { snapshot: existing, changed: false };
+  }
+  return { snapshot: { previous: existing?.current || null, current: rules, changedAt }, changed: true };
+}
+
 export function changedGuidelines(previous, current) {
   if (!previous || !current) return [];
   const changes = [];

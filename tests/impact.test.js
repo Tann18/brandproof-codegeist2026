@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzeImpact, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
+import { advanceRulebookSnapshot, analyzeImpact, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
+import { describeGuidelineChange, visibleImpactItems } from "../src/impact/presentation.js";
 import { proposedRemediations } from "../src/impact/remediation.js";
 import { createRovoActionHandler } from "../src/rovo/index.js";
 
@@ -108,4 +109,40 @@ test("Rovo impact action refuses a stale stored report", async () => {
   });
   const response = await handler({ inputs: {} }, {}, "get-brand-impact");
   assert.equal(response.stale, true);
+});
+
+test("add, remove and repeat refresh keep one consistent current impact report", () => {
+  const added = { ...original, bannedPhrases: [...original.bannedPhrases, "50% off"] };
+  const saved = creative({ adCopy: "50% off", brandApproved: false, legalApproved: false });
+  const baseline = advanceRulebookSnapshot(null, original, "baseline").snapshot;
+  const addedSnapshot = advanceRulebookSnapshot(baseline, added, "added").snapshot;
+  const addedReport = analyzeImpact({ previous: addedSnapshot.previous, current: addedSnapshot.current, creatives: [saved], campaigns: { "KAN-1": "campaign-christmas" } });
+  assert.equal(addedReport.counts.affectedCreatives, 1);
+  assert.equal(addedReport.counts.affectedCampaigns, 1);
+  assert.equal(visibleImpactItems(addedReport).length, 1);
+
+  const removedSnapshot = advanceRulebookSnapshot(addedSnapshot, original, "removed").snapshot;
+  const removedReport = analyzeImpact({ previous: removedSnapshot.previous, current: removedSnapshot.current, creatives: [saved], campaigns: { "KAN-1": "campaign-christmas" } });
+  assert.equal(removedReport.changes[0].key, "bannedPhrases");
+  assert.deepEqual(describeGuidelineChange(removedReport.changes[0]).removed, ["50% off"]);
+  assert.equal(removedReport.counts.affectedCreatives, 0);
+  assert.equal(visibleImpactItems(removedReport).length, 0);
+  assert.equal(proposedRemediations(removedReport).length, 0);
+
+  const repeat = advanceRulebookSnapshot(removedSnapshot, original, "repeat");
+  assert.equal(repeat.changed, false);
+  assert.equal(repeat.snapshot.changedAt, "removed");
+  assert.deepEqual(analyzeImpact({ previous: repeat.snapshot.previous, current: repeat.snapshot.current, creatives: [saved] }).changes,
+    removedReport.changes);
+  const fallback = advanceRulebookSnapshot(repeat.snapshot, { ...original, sourcePageTitle: "DEFAULT FALLBACK — not verified against live company guidelines" }, "fallback");
+  assert.equal(fallback.changed, false);
+  assert.equal(fallback.snapshot.changedAt, "removed");
+});
+
+test("rulebook change descriptions separate additions, removals and unchanged values", () => {
+  assert.deepEqual(describeGuidelineChange({ before: ["A", "B"], after: ["B", "C"] }),
+    { kind: "list", added: ["C"], removed: ["A"], unchanged: ["B"] });
+  assert.deepEqual(describeGuidelineChange({ before: 1, after: 2 }), { kind: "value", before: "1:1", after: "2:1" });
+  assert.deepEqual(describeGuidelineChange({ before: { width: 1080, height: 1080 }, after: { width: 1200, height: 628 } }),
+    { kind: "value", before: "1080 × 1080 px", after: "1200 × 628 px" });
 });

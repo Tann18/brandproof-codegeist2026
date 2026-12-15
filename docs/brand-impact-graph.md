@@ -6,6 +6,8 @@ The snapshot is stored in the linked installation's Forge SQL database in `impac
 
 The dashboard uses saved dimensions, sampled colors and ad copy. It never guesses missing measurements. A changed check with insufficient evidence is marked **Manual review**. It reports worsening checks, previously approved creatives needing review, previously non-compliant creatives, unaffected creatives, and campaigns identified by a `campaign-*` Jira label or parent issue. Unlabelled, parentless issues remain unassigned and are not counted as a campaign. The dashboard does not rewrite audits or revoke approvals.
 
+Each successful refresh replaces the visible report and clears the selected node, task preview and previous task-creation result. When a guideline change causes no new violation or manual-review need, the dashboard shows its readable rule change and a clean **No creatives require action** state instead of an old dependency graph. Tasks already created for the current guideline signature appear separately from new recommendations. Adding and then removing a phrase creates two successive valid comparisons; a further refresh without another page edit retains the latest comparison.
+
 **Create Remediation Tasks** shows proposed corrections before the user selects and confirms them. The server recomputes the report, checks Jira permissions as the user, creates Jira Tasks, links them to affected creative issues, and records created keys to prevent repeat creation. A task link failure is reported while retaining the created task. Rovo Copilot's **Get Brand Impact** action reads the stored live snapshot and evaluates only issues visible to its caller. It asks for a dashboard refresh when the snapshot is stale.
 
 ## Shared browser check
