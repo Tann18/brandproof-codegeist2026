@@ -1,0 +1,110 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { analyzeImpact, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
+import { proposedRemediations } from "../src/impact/remediation.js";
+import { createRovoActionHandler } from "../src/rovo/index.js";
+
+const original = {
+  approvedHexColors: ["#0052CC", "#FFFFFF"], maxColorDistance: 55,
+  channelSpecs: { instagram: { width: 1080, height: 1080 }, linkedin: { width: 1200, height: 628 } },
+  bannedPhrases: ["miracle cure"], requiredDisclaimers: ["Terms apply"],
+  minimumContrastRatio: 1, sourcePageTitle: "Brand & Ad Guidelines"
+};
+const creative = (overrides = {}) => ({
+  issueKey: "KAN-1", versionNum: 3, title: "Holiday", channel: "instagram",
+  adCopy: "Save 20% today. Terms apply.", brandApproved: true, legalApproved: true,
+  auditResult: { score: 100, passed: true, dimensions: { width: 1080, height: 1080, format: "PNG" },
+    dominantColors: ["#0052CC", "#FFFFFF"], findings: [] }, ...overrides
+});
+
+test("live baseline does not invent impact counts; fallback is not live", () => {
+  assert.equal(isLiveRulebook(original), true);
+  assert.equal(isLiveRulebook({ ...original, sourcePageTitle: "DEFAULT FALLBACK — not verified against live company guidelines" }), false);
+  const report = analyzeImpact({ previous: null, current: original, creatives: [creative()] });
+  assert.equal(report.baseline, true);
+  assert.equal(report.items.length, 0);
+  assert.equal(report.counts.unaffectedCreatives, 0);
+});
+
+test("detects each supported guideline field and ignores reordered lists", () => {
+  const next = { ...original, approvedHexColors: ["#FFFFFF", "#172B4D"],
+    channelSpecs: { ...original.channelSpecs, instagram: { width: 1200, height: 1200 } },
+    bannedPhrases: ["miracle cure", "save 20%"], requiredDisclaimers: ["New terms apply"], minimumContrastRatio: 4.5 };
+  assert.deepEqual(changedGuidelines(original, next).map((change) => change.key).sort(),
+    ["colors", "dimensions:instagram", "bannedPhrases", "disclaimers", "contrast"].sort());
+  assert.equal(changedGuidelines(original, { ...original, approvedHexColors: [...original.approvedHexColors].reverse() }).length, 0);
+});
+
+test("flags new color, phrase and disclaimer failures with approved review status", () => {
+  const next = { ...original, approvedHexColors: ["#FFFFFF"], bannedPhrases: ["save 20%"], requiredDisclaimers: ["New terms apply"] };
+  const report = analyzeImpact({ previous: original, current: next, creatives: [creative()], campaigns: { "KAN-1": "campaign-holiday" } });
+  assert.equal(report.counts.affectedCreatives, 1);
+  assert.equal(report.counts.affectedCampaigns, 1);
+  assert.equal(report.counts.approvedRequiringReview, 1);
+  assert.equal(report.items[0].status, "newly-noncompliant");
+  assert.deepEqual(report.items[0].impacts.map((item) => item.guideline).sort(), ["colors", "bannedPhrases", "disclaimers"].sort());
+});
+
+test("contrast and dimensions changes distinguish affected and unaffected channels", () => {
+  const previous = { ...original, approvedHexColors: [...original.approvedHexColors, "#000000"] };
+  const next = { ...previous, minimumContrastRatio: 10,
+    channelSpecs: { ...original.channelSpecs, instagram: { width: 1200, height: 628 } } };
+  const unaffected = creative({ issueKey: "KAN-2", channel: "linkedin", auditResult: {
+    score: 100, passed: true, findings: [], dimensions: { width: 1200, height: 628, format: "PNG" }, dominantColors: ["#000000", "#FFFFFF"]
+  } });
+  const report = analyzeImpact({ previous, current: next, creatives: [creative(), unaffected] });
+  assert.equal(report.items[0].status, "newly-noncompliant");
+  assert.equal(report.items[1].status, "unaffected");
+});
+
+test("missing image evidence requires manual review and does not fabricate violations", () => {
+  const next = { ...original, approvedHexColors: ["#FFFFFF"] };
+  const missing = creative({ auditResult: { score: 90, findings: [] } });
+  const report = analyzeImpact({ previous: original, current: next, creatives: [missing] });
+  assert.equal(report.items[0].status, "manual-review");
+  assert.equal(report.items[0].affected, false);
+  assert.equal(report.counts.manualReview, 1);
+});
+
+test("a creative already failing the previous rules is classified separately", () => {
+  const next = { ...original, bannedPhrases: ["save 20%"] };
+  const oldFailure = creative({ auditResult: { score: 100, findings: [], dimensions: { width: 1080, height: 1080, format: "PNG" }, dominantColors: ["#111111", "#FFFFFF"] } });
+  const report = analyzeImpact({ previous: original, current: next, creatives: [oldFailure] });
+  assert.equal(report.items[0].status, "already-noncompliant");
+  assert.equal(report.items[0].affected, true);
+});
+
+test("remediation proposal excludes a previously created task", () => {
+  const next = { ...original, approvedHexColors: ["#FFFFFF"] };
+  const report = analyzeImpact({ previous: original, current: next, creatives: [creative()] });
+  const first = proposedRemediations(report);
+  assert.equal(first.length, 1);
+  assert.equal(first[0].existingTaskKey, null);
+  const repeated = proposedRemediations(report, new Map([[first[0].id, { taskKey: "KAN-42" }]]));
+  assert.equal(repeated[0].existingTaskKey, "KAN-42");
+});
+
+test("Rovo impact action uses stored live snapshots and Jira-visible creatives", async () => {
+  const next = { ...original, approvedHexColors: ["#FFFFFF"] };
+  const handler = createRovoActionHandler({
+    getActiveBrandRules: async () => next,
+    readRulebookSnapshot: async () => ({ previous: original, current: next, changedAt: "2026-12-15T00:00:00Z" }),
+    listCampaignCreatives: async () => [creative(), creative({ issueKey: "SECRET-1" })],
+    visibleIssueMetadata: async () => ({ "KAN-1": { campaign: "campaign-holiday" } })
+  });
+  const response = await handler({ inputs: { projectKey: "KAN" } }, {}, "get-brand-impact");
+  assert.equal(response.action, "get-brand-impact");
+  assert.equal(response.counts.affectedCreatives, 1);
+  assert.deepEqual(response.items.map((item) => item.issueKey), ["KAN-1"]);
+  assert.equal(response.items[0].requiresReview, true);
+});
+
+test("Rovo impact action refuses a stale stored report", async () => {
+  const handler = createRovoActionHandler({
+    getActiveBrandRules: async () => ({ ...original, minimumContrastRatio: 4 }),
+    readRulebookSnapshot: async () => ({ previous: null, current: original }),
+    listCampaignCreatives: async () => { throw new Error("must not read creatives"); }
+  });
+  const response = await handler({ inputs: {} }, {}, "get-brand-impact");
+  assert.equal(response.stale, true);
+});

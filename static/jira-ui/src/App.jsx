@@ -3,6 +3,7 @@ import { invoke, view } from "@forge/bridge";
 import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import CampaignGallery from "./components/CampaignGallery.jsx";
+import BrandImpactGraph from "./components/BrandImpactGraph.jsx";
 import ApprovedAssetsGallery from "./components/ApprovedAssetsGallery.jsx";
 import VersionComparison from "./components/VersionComparison.jsx";
 import { getApprovalUiState } from "../../../src/engine/approvalGate.js";
@@ -14,6 +15,7 @@ export default function App() {
   const [moduleType, setModuleType] = useState("jira:issuePanel");
   const [bundle, setBundle] = useState(null);
   const [gallery, setGallery] = useState([]);
+  const [projectView, setProjectView] = useState("gallery");
   const [selectedVersion, setSelectedVersion] = useState(null);
   const [compareMode, setCompareMode] = useState(false);
 
@@ -252,7 +254,9 @@ export default function App() {
           </div>
         </div>
         {errorMsg && <div className="error-banner" role="alert">{errorMsg}</div>}
-        <CampaignGallery creatives={gallery} onSeedDemo={handleSeedDemo} seeding={seeding} />
+        <div className="impact-tabs"><button className={`btn ${projectView === "gallery" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("gallery")}>Campaign Gallery</button>
+          <button className={`btn ${projectView === "impact" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("impact")}>Brand Impact Graph</button></div>
+        {projectView === "gallery" ? <CampaignGallery creatives={gallery} onSeedDemo={handleSeedDemo} seeding={seeding} /> : <BrandImpactGraph />}
       </div>
     );
   }

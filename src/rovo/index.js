@@ -6,6 +6,10 @@ import { getActiveBrandRules } from "../confluence/ruleParser.js";
 import { ruleSignature } from "../confluence/ruleSignature.js";
 import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
 import { describeCreative, describeGuidelines } from "./evidence.js";
+import { readRulebookSnapshot } from "../db/impact.js";
+import { listCampaignCreatives } from "../db/queries.js";
+import { analyzeImpact } from "../impact/analysis.js";
+import { visibleIssueMetadata } from "../impact/jira.js";
 
 const ISSUE_KEY_RE = /^[A-Z][A-Z0-9_]*-\d{1,20}$/i;
 const PROJECT_KEY_RE = /^[A-Z][A-Z0-9_]{0,31}$/i;
@@ -67,12 +71,31 @@ export function createRovoActionHandler(deps = {}) {
   const getCreative = deps.getRovoCreative || getRovoCreative;
   const getPins = deps.getPinsForIssue || getPinsForIssue;
   const getVisibleIssues = deps.getVisibleIssueKeys || defaultVisibleIssues;
+  const getImpactSnapshot = deps.readRulebookSnapshot || readRulebookSnapshot;
+  const listImpactCreatives = deps.listCampaignCreatives || listCampaignCreatives;
+  const getImpactMetadata = deps.visibleIssueMetadata || visibleIssueMetadata;
 
   async function handleAction(payload = {}, context = {}, boundAction = null) {
     const actionKey = boundAction || resolveActionKey(payload, context);
     const inputs = readActionInputs(payload);
     if (!inputs) return invalidInput(actionKey, "Supply tool arguments as a JSON object.");
     const issueInput = inputs.issueKey ?? payload?.context?.jira?.issueKey;
+
+    if (actionKey === "get-brand-impact") {
+      const projectKey = inputs.projectKey == null ? null : normalizeKey(inputs.projectKey);
+      if (projectKey !== null && !PROJECT_KEY_RE.test(projectKey)) return invalidInput(actionKey, "Invalid Jira projectKey format.");
+      const [snapshot, liveRules] = await Promise.all([getImpactSnapshot(), getRules()]);
+      if (!snapshot) return { action: actionKey, baseline: false, message: "Open Brand Impact Graph to establish the first live rulebook baseline." };
+      if (ruleSignature(liveRules) !== ruleSignature(snapshot.current) || liveRules.sourcePageTitle !== "Brand & Ad Guidelines") {
+        return { action: actionKey, stale: true, message: "Current live rules are unavailable or newer than the stored impact report. Refresh Impact in the Campaign Gallery." };
+      }
+      const all = await listImpactCreatives(projectKey);
+      const metadata = await getImpactMetadata(all.map((creative) => creative.issueKey));
+      const visible = all.filter((creative) => metadata[creative.issueKey]);
+      const campaigns = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, value.campaign]));
+      const report = analyzeImpact({ previous: snapshot.previous, current: snapshot.current, creatives: visible, campaigns });
+      return { action: actionKey, source: "LIVE — Brand & Ad Guidelines", changedAt: snapshot.changedAt, ...report };
+    }
 
     if (actionKey === "list-approved-assets") {
       const rawProject = inputs.projectKey == null ? null : normalizeKey(inputs.projectKey);
@@ -265,8 +288,9 @@ export function bindBrandProofTools(handler) {
   return {
     checkCreativeCompliance: (payload, context) => handler(payload, context, "check-creative-compliance"),
     listApprovedAssets: (payload, context) => handler(payload, context, "list-approved-assets"),
-    getPendingPins: (payload, context) => handler(payload, context, "get-pending-pins")
+    getPendingPins: (payload, context) => handler(payload, context, "get-pending-pins"),
+    getBrandImpact: (payload, context) => handler(payload, context, "get-brand-impact")
   };
 }
 
-export const { checkCreativeCompliance, listApprovedAssets, getPendingPins } = bindBrandProofTools(handleRovoAction);
+export const { checkCreativeCompliance, listApprovedAssets, getPendingPins, getBrandImpact } = bindBrandProofTools(handleRovoAction);

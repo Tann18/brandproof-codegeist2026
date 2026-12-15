@@ -44,6 +44,18 @@ export async function ensureSchema() {
       legal_approved_by VARCHAR(128),
       updated_at VARCHAR(64) NOT NULL
     )`,
+    `CREATE TABLE IF NOT EXISTS impact_rulebook_snapshot (
+      id INT PRIMARY KEY,
+      current_json TEXT NOT NULL,
+      previous_json TEXT,
+      changed_at VARCHAR(64) NOT NULL
+    )`,
+    `CREATE TABLE IF NOT EXISTS impact_remediation_tasks (
+      id VARCHAR(64) PRIMARY KEY,
+      issue_key VARCHAR(32) NOT NULL,
+      task_key VARCHAR(32) NOT NULL,
+      created_at VARCHAR(64) NOT NULL
+    )`,
     `CREATE TABLE IF NOT EXISTS audit_history (
       id VARCHAR(64) PRIMARY KEY,
       issue_key VARCHAR(32) NOT NULL,

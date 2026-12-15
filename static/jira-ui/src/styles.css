@@ -485,3 +485,19 @@ body {
   background: #fffae6;
   border-radius: 4px;
 }
+.impact-tabs, .impact-controls, .impact-heading { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+.impact-heading { justify-content:space-between; }
+.impact-heading h2 { margin:0; color:#172b4d; }
+.impact-heading p { margin:4px 0 0; color:#5e6c84; }
+.impact-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:10px; margin-bottom:16px; }
+.impact-metric { background:#f4f8ff; border:1px solid #dfe8f8; border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:5px; }
+.impact-metric strong { font-size:24px; color:#0052cc; }
+.impact-metric span { font-size:12px; color:#42526e; }
+.impact-changes { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:10px; }
+.impact-change { display:flex; flex-direction:column; gap:6px; padding:12px; background:#f7f8fa; border-radius:8px; overflow-wrap:anywhere; font-size:12px; }
+.impact-change strong { color:#172b4d; font-size:13px; }
+.impact-controls select { margin-left:6px; padding:6px; border:1px solid #c1c7d0; border-radius:5px; }
+.impact-graph-wrap { overflow-x:auto; }
+.impact-graph-wrap svg { display:block; min-width:760px; width:100%; }
+.impact-task { display:block; padding:10px 0; border-bottom:1px solid #dfe1e6; font-size:13px; }
+.impact-detail { border-left:4px solid #0052cc; }

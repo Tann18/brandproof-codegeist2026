@@ -4,6 +4,10 @@ import api, { route } from "@forge/api";
 import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
 import { withAuditRuleSource } from "../confluence/ruleSignature.js";
+import { analyzeImpact } from "../impact/analysis.js";
+import { visibleIssueMetadata, createLinkedRemediationTask } from "../impact/jira.js";
+import { proposedRemediations } from "../impact/remediation.js";
+import { observeRulebook, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
 import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
 import { createStudioIssueAccess, filterVisibleCreatives, requireStudioProject } from "./studioAccess.js";
 import {
@@ -184,6 +188,54 @@ resolver.define("getCampaignGallery", async ({ payload, context }) => {
     keys
   ));
   return { projectKey, creatives: visibleCreatives, brandRules };
+});
+
+async function impactDashboard(projectKey) {
+  const rules = await getActiveBrandRules();
+  const { snapshot, live } = await observeRulebook(rules);
+  if (!live) return { live: false, message: "Live Confluence guidelines are unavailable. Impact detection is paused; fallback rules are not treated as a change." };
+  const creatives = await listCampaignCreatives(projectKey);
+  const metadata = await visibleIssueMetadata(creatives.map((creative) => creative.issueKey));
+  const visible = creatives.filter((creative) => metadata[creative.issueKey]);
+  const campaigns = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, value.campaign]));
+  const report = analyzeImpact({ previous: snapshot.previous, current: snapshot.current, creatives: visible, campaigns });
+  const existing = await listRemediationTasks();
+  return { live: true, changedAt: snapshot.changedAt, ...report, tasks: proposedRemediations(report, existing) };
+}
+
+resolver.define("getImpactDashboard", async ({ payload, context }) => {
+  const projectKey = requireStudioProject(context, payload);
+  return impactDashboard(projectKey);
+});
+
+resolver.define("createImpactRemediations", async ({ payload, context }) => {
+  const projectKey = requireStudioProject(context, payload);
+  const requested = payload?.taskIds;
+  if (!Array.isArray(requested) || requested.length === 0 || requested.length > 20 ||
+      requested.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))) {
+    throw new Error("Select 1 to 20 proposed remediation tasks.");
+  }
+  const report = await impactDashboard(projectKey);
+  if (!report.live || report.baseline || report.signature !== payload?.signature) {
+    throw new Error("The live impact report changed. Refresh Impact before creating tasks.");
+  }
+  const available = new Map(report.tasks.filter((task) => !task.existingTaskKey).map((task) => [task.id, task]));
+  const results = [];
+  for (const id of new Set(requested)) {
+    const task = available.get(id);
+    if (!task) {
+      results.push({ id, error: "Already created or no longer eligible." });
+      continue;
+    }
+    try {
+      const created = await createLinkedRemediationTask(task);
+      await saveRemediationTask(id, task.issueKey, created.taskKey);
+      results.push({ id, issueKey: task.issueKey, ...created });
+    } catch (error) {
+      results.push({ id, issueKey: task.issueKey, error: error?.message || "Jira task creation failed." });
+    }
+  }
+  return { results };
 });
 
 resolver.define("seedDemoWorkspace", async ({ payload, context }) => {
