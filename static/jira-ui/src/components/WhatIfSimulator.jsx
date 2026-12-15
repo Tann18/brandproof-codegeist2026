@@ -22,6 +22,7 @@ export default function WhatIfSimulator() {
   const [disclaimers, setDisclaimers] = useState([]);
 
   const [newHex, setNewHex] = useState("");
+  const [hexError, setHexError] = useState("");
   const [newPhrase, setNewPhrase] = useState("");
   const [newDisclaimer, setNewDisclaimer] = useState("");
 
@@ -31,6 +32,10 @@ export default function WhatIfSimulator() {
     setColors([...(rules?.approvedHexColors || [])]);
     setBannedPhrases([...(rules?.bannedPhrases || [])]);
     setDisclaimers([...(rules?.requiredDisclaimers || [])]);
+    setNewHex("");
+    setHexError("");
+    setNewPhrase("");
+    setNewDisclaimer("");
   };
 
   const loadBaseline = async () => {
@@ -76,7 +81,11 @@ export default function WhatIfSimulator() {
   const handleAddHex = (e) => {
     e.preventDefault();
     const norm = normalizeHex(newHex);
-    if (!norm) return;
+    if (!norm) {
+      setHexError("Enter a valid 3- or 6-digit hex (e.g. #00875A).");
+      return;
+    }
+    setHexError("");
     if (!colors.includes(norm)) setColors((prev) => [...prev, norm]);
     setNewHex("");
   };
@@ -202,10 +211,14 @@ export default function WhatIfSimulator() {
                 className="input"
                 placeholder="Add #HEX (e.g. #00875A)"
                 value={newHex}
-                onChange={(e) => setNewHex(e.target.value)}
+                onChange={(e) => {
+                  setNewHex(e.target.value);
+                  if (hexError) setHexError("");
+                }}
               />
               <button className="btn" type="submit">Add</button>
             </form>
+            {hexError && <div className="muted" style={{ color: "#bf2600", marginTop: 4 }}>{hexError}</div>}
           </div>
 
           <div className="sim-control">
