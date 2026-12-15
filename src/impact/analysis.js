@@ -81,6 +81,7 @@ export function analyzeImpact({ previous, current, creatives, campaigns = {} }) 
       channel: creative.channel, score: creative.auditResult?.score ?? null,
       campaign, brandApproved: creative.brandApproved, legalApproved: creative.legalApproved,
       status, affected: worsened, requiresReview: worsened && creative.brandApproved && creative.legalApproved,
+      dependencies: impacts,
       impacts: impacts.filter((entry) => entry.worsened || entry.manual)
     };
   });

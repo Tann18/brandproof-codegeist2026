@@ -40,7 +40,7 @@ export default function BrandImpactGraph() {
     const campaignNodes = campaignNames.map((name, i) => ({ id: name, label: name, x: 675, y: 55 + i * 70, type: "campaign", data: name }));
     const edges = [];
     for (const creative of creativeNodes) {
-      for (const impact of creative.data.impacts) {
+      for (const impact of creative.data.dependencies) {
         const rule = ruleNodes.find((node) => node.id === impact.guideline);
         if (rule) edges.push({ from: rule, to: creative, affected: impact.worsened });
       }

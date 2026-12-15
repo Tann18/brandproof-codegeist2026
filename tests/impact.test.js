@@ -55,6 +55,7 @@ test("contrast and dimensions changes distinguish affected and unaffected channe
   const report = analyzeImpact({ previous, current: next, creatives: [creative(), unaffected] });
   assert.equal(report.items[0].status, "newly-noncompliant");
   assert.equal(report.items[1].status, "unaffected");
+  assert.equal(report.items[1].dependencies.some((entry) => entry.guideline === "contrast"), true);
 });
 
 test("missing image evidence requires manual review and does not fabricate violations", () => {
