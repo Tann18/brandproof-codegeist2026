@@ -28,7 +28,7 @@ modules:
       resolver:
         function: jira-resolver
       title: BrandProof Studio
-      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+      icon: resource:jira-ui;brandproof-icon.svg
 
   jira:projectPage:
     - key: brandproof-campaign-gallery
@@ -36,7 +36,7 @@ modules:
       resolver:
         function: jira-resolver
       title: BrandProof Campaign Gallery
-      icon: https://developer.atlassian.com/platform/forge/images/icons/project-page-icon.svg
+      icon: resource:jira-ui;brandproof-icon.svg
 
   macro:
     - key: brandproof-approved-library
