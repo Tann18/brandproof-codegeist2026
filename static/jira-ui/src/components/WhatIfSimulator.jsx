@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke, router } from "@forge/bridge";
 import { simulateGuidelineChange } from "../../../../src/impact/simulator.js";
-import { normalizeHex } from "../../../../src/engine/imageAnalyzer.js";
+import { normalizeHex } from "../../../../src/engine/colorMath.js";
 
 const STATUS_BADGE = {
   "newly-noncompliant": { label: "Newly non-compliant", cls: "pill-red" },
