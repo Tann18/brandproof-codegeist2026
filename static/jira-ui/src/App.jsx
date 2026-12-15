@@ -4,6 +4,7 @@ import PinCanvas from "./components/PinCanvas.jsx";
 import AuditReport from "./components/AuditReport.jsx";
 import CampaignGallery from "./components/CampaignGallery.jsx";
 import BrandImpactGraph from "./components/BrandImpactGraph.jsx";
+import WhatIfSimulator from "./components/WhatIfSimulator.jsx";
 import ApprovedAssetsGallery from "./components/ApprovedAssetsGallery.jsx";
 import VersionComparison from "./components/VersionComparison.jsx";
 import { getApprovalUiState } from "../../../src/engine/approvalGate.js";
@@ -255,8 +256,15 @@ export default function App() {
         </div>
         {errorMsg && <div className="error-banner" role="alert">{errorMsg}</div>}
         <div className="impact-tabs"><button className={`btn ${projectView === "gallery" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("gallery")}>Campaign Gallery</button>
-          <button className={`btn ${projectView === "impact" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("impact")}>Brand Impact Graph</button></div>
-        {projectView === "gallery" ? <CampaignGallery creatives={gallery} onSeedDemo={handleSeedDemo} seeding={seeding} /> : <BrandImpactGraph />}
+          <button className={`btn ${projectView === "impact" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("impact")}>Brand Impact Graph</button>
+          <button className={`btn ${projectView === "simulator" ? "btn-primary" : ""}`} type="button" onClick={() => setProjectView("simulator")}>What-If Simulator</button></div>
+        {projectView === "gallery" ? (
+          <CampaignGallery creatives={gallery} onSeedDemo={handleSeedDemo} seeding={seeding} />
+        ) : projectView === "impact" ? (
+          <BrandImpactGraph />
+        ) : (
+          <WhatIfSimulator />
+        )}
       </div>
     );
   }

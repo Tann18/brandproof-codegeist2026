@@ -534,3 +534,24 @@ body {
 .impact-existing, .impact-created { margin-top:16px; border-top:1px solid #dfe1e6; padding-top:10px; }
 .impact-existing h4, .impact-created h4 { margin:4px 0 10px; font-size:14px; }
 .impact-existing .btn { margin-right:8px; }
+
+.sim-shell { display: flex; flex-direction: column; gap: 10px; }
+.sim-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 12px;
+}
+@media (max-width: 820px) {
+  .sim-grid { grid-template-columns: 1fr; }
+}
+.sim-control { margin-bottom: 14px; }
+.sim-control label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.sim-control input[type="range"] { width: 100%; cursor: pointer; }
+.sim-control-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
+.sim-chip { cursor: pointer; background: #ffffff; }
+.sim-chip:hover { background: #ffebe6; border-color: #ffbdad; }
+.sim-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.sim-table th, .sim-table td { padding: 6px 8px; border-bottom: 1px solid #ebecf0; text-align: left; }
+.sim-table th { font-size: 11px; color: var(--muted); text-transform: uppercase; }
+.sim-items { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
+.sim-item { padding: 8px 10px; border: 1px solid var(--border); border-radius: 5px; background: #fafbfc; }

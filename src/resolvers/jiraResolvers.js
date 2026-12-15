@@ -4,7 +4,7 @@ import api, { route } from "@forge/api";
 import { auditCreative } from "../engine/auditCreative.js";
 import { getActiveBrandRules } from "../confluence/ruleParser.js";
 import { withAuditRuleSource } from "../confluence/ruleSignature.js";
-import { analyzeImpact } from "../impact/analysis.js";
+import { analyzeImpact, isLiveRulebook } from "../impact/analysis.js";
 import { visibleIssueMetadata, createLinkedRemediationTask } from "../impact/jira.js";
 import { proposedRemediations } from "../impact/remediation.js";
 import { observeRulebook, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
@@ -206,6 +206,27 @@ async function impactDashboard(projectKey) {
 resolver.define("getImpactDashboard", async ({ payload, context }) => {
   const projectKey = requireStudioProject(context, payload);
   return impactDashboard(projectKey);
+});
+
+resolver.define("getSimulationBaseline", async ({ payload, context }) => {
+  const projectKey = requireStudioProject(context, payload);
+  const [rules, creatives] = await Promise.all([
+    getActiveBrandRules(),
+    listCampaignCreatives(projectKey)
+  ]);
+  const metadata = await visibleIssueMetadata(creatives.map((creative) => creative.issueKey));
+  const visible = creatives.filter((creative) => metadata[creative.issueKey]);
+  const campaigns = Object.fromEntries(
+    Object.entries(metadata).map(([key, value]) => [key, value.campaign])
+  );
+  const stripped = visible.map(({ imageDataUrl, ...rest }) => rest);
+  return {
+    projectKey,
+    live: isLiveRulebook(rules),
+    rules,
+    creatives: stripped,
+    campaigns
+  };
 });
 
 resolver.define("createImpactRemediations", async ({ payload, context }) => {
