@@ -1,24 +1,22 @@
 import React, { useState } from "react";
+import { AssetPreview } from "./ApprovedAssetsGallery.jsx";
+import { campaignApprovalStatus, DEFAULT_VERSION_FILTER, filterCampaignGallery } from "../../../../src/campaignGalleryFilters.js";
 
 export default function CampaignGallery({ creatives, onSeedDemo, seeding }) {
   const [filter, setFilter] = useState("all");
+  const [versionFilter, setVersionFilter] = useState(DEFAULT_VERSION_FILTER);
   const [demoIssue, setDemoIssue] = useState("");
   const [approvedDemoIssue, setApprovedDemoIssue] = useState("");
 
-  const filtered = creatives.filter((c) => {
-    const approved = c.brandApproved && c.legalApproved;
-    if (filter === "approved") return approved;
-    if (filter === "needs_fix") return !c.auditResult?.passed;
-    if (filter === "pending_signoff") return c.auditResult?.passed && !approved;
-    return true;
-  });
+  const filtered = filterCampaignGallery(creatives, filter, versionFilter);
+  const versionCount = filterCampaignGallery(creatives, "all", versionFilter).length;
 
   return (
     <div>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
-        <div style={{ display: "flex", gap: 6 }}>
+        <div className="gallery-version-filter" role="group" aria-label="Approval and audit filters">
           {[
-            ["all", `All (${creatives.length})`],
+            ["all", `All (${versionCount})`],
             ["needs_fix", "Needs Fix"],
             ["pending_signoff", "Awaiting Approval"],
             ["approved", "Final Approved"]
@@ -27,8 +25,17 @@ export default function CampaignGallery({ creatives, onSeedDemo, seeding }) {
               key={key}
               type="button"
               className={`btn ${filter === key ? "btn-primary" : ""}`}
+              aria-pressed={filter === key}
               onClick={() => setFilter(key)}
             >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="gallery-version-filter" role="group" aria-label="Creative versions">
+          {[["latest", "Latest Versions"], ["all", "All Versions"]].map(([key, label]) => (
+            <button key={key} type="button" className={`btn ${versionFilter === key ? "btn-primary" : ""}`}
+              aria-pressed={versionFilter === key} onClick={() => setVersionFilter(key)}>
               {label}
             </button>
           ))}
@@ -53,26 +60,33 @@ export default function CampaignGallery({ creatives, onSeedDemo, seeding }) {
         </div>
       ) : (
         <div className="gallery-grid">
-          {filtered.map((c) => {
-            const approved = c.brandApproved && c.legalApproved;
-            const score = Number(c.auditResult?.score ?? 0);
+          {filtered.map((creative) => {
+            const status = campaignApprovalStatus(creative);
+            const tone = creative.isLatest ? (status === "Final Approved" ? "pill-green" : "pill-amber") : "pill-neutral";
             return (
-              <div key={c.id} className="gallery-card">
-                {c.imageDataUrl && <img className="gallery-thumb" src={c.imageDataUrl} alt={c.title} />}
+              <article key={creative.id} className="gallery-card">
+                {creative.hasPreview ? (
+                  <AssetPreview asset={creative} resolverName="getCampaignCreativePreview" className="gallery-preview" />
+                ) : <div className="gallery-preview">Preview unavailable</div>}
                 <div className="gallery-body">
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 4 }}>
-                    <span className="pill pill-blue">{c.issueKey} · v{c.versionNum}</span>
-                    <span className={`pill ${approved ? "pill-green" : score >= 85 ? "pill-amber" : "pill-red"}`}>
-                      {approved ? "Approved" : `${score}/100`}
-                    </span>
+                  <div className="gallery-card-labels">
+                    <span className="pill pill-blue">{creative.issueKey} &middot; v{creative.versionNum}</span>
+                    <span className={creative.isLatest ? "pill pill-blue" : "pill pill-neutral"}>{creative.isLatest ? "Latest saved" : "Historical"}</span>
                   </div>
-                  <div style={{ fontWeight: 700, marginBottom: 3 }}>{c.title}</div>
+                  <h3 className="gallery-creative-title">{creative.title}</h3>
+                  <div className="gallery-card-labels">
+                    <span className="muted">Compliance: {creative.score == null ? "Unavailable" : creative.score + "/100"}</span>
+                    <span className={"pill " + tone}>{status}</span>
+                  </div>
                   <div className="muted" style={{ marginBottom: 6 }}>
-                    Channel: {c.channel} · Brand {c.brandApproved ? "✓" : "○"} · Legal {c.legalApproved ? "✓" : "○"}
+                    Channel: {creative.channel}
+                    {creative.isLatest && !creative.needsReaudit && (
+                      <> &middot; Brand {creative.brandApproved ? "signed off" : "pending"} &middot; Legal {creative.legalApproved ? "signed off" : "pending"}</>
+                    )}
                   </div>
-                  <div style={{ fontSize: 12, color: "#42526e" }}>{c.adCopy}</div>
+                  <div style={{ fontSize: 12, color: "#42526e" }}>{creative.adCopy}</div>
                 </div>
-              </div>
+              </article>
             );
           })}
         </div>
