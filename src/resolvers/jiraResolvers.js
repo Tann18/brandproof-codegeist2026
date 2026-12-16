@@ -7,6 +7,7 @@ import { withAuditRuleSource } from "../confluence/ruleSignature.js";
 import { analyzeImpact, isLiveRulebook } from "../impact/analysis.js";
 import { visibleIssueMetadata, createLinkedRemediationTask } from "../impact/jira.js";
 import { proposedRemediations } from "../impact/remediation.js";
+import { REMEDIATION_LIMIT } from "../impact/presentation.js";
 import { observeRulebook, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
 import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
 import { createStudioIssueAccess, filterVisibleCreatives, requireStudioProject } from "./studioAccess.js";
@@ -200,7 +201,7 @@ async function impactDashboard(projectKey) {
   const campaigns = Object.fromEntries(Object.entries(metadata).map(([key, value]) => [key, value.campaign]));
   const report = analyzeImpact({ previous: snapshot.previous, current: snapshot.current, creatives: visible, campaigns });
   const existing = await listRemediationTasks();
-  return { live: true, changedAt: snapshot.changedAt, ...report, tasks: proposedRemediations(report, existing) };
+  return { live: true, changedAt: snapshot.changedAt, source: snapshot.current.sourcePageTitle, ...report, tasks: proposedRemediations(report, existing) };
 }
 
 resolver.define("getImpactDashboard", async ({ payload, context }) => {
@@ -223,6 +224,7 @@ resolver.define("getSimulationBaseline", async ({ payload, context }) => {
   return {
     projectKey,
     live: isLiveRulebook(rules),
+    capturedAt: new Date().toISOString(),
     rules,
     creatives: stripped,
     campaigns
@@ -232,9 +234,9 @@ resolver.define("getSimulationBaseline", async ({ payload, context }) => {
 resolver.define("createImpactRemediations", async ({ payload, context }) => {
   const projectKey = requireStudioProject(context, payload);
   const requested = payload?.taskIds;
-  if (!Array.isArray(requested) || requested.length === 0 || requested.length > 20 ||
+  if (!Array.isArray(requested) || requested.length === 0 || requested.length > REMEDIATION_LIMIT ||
       requested.some((id) => typeof id !== "string" || !/^[a-f0-9]{64}$/.test(id))) {
-    throw new Error("Select 1 to 20 proposed remediation tasks.");
+    throw new Error(`Select 1 to ${REMEDIATION_LIMIT} proposed remediation tasks.`);
   }
   const report = await impactDashboard(projectKey);
   if (!report.live || report.baseline || report.signature !== payload?.signature) {

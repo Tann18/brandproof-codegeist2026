@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { advanceRulebookSnapshot, analyzeImpact, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
-import { describeGuidelineChange, visibleImpactItems } from "../src/impact/presentation.js";
+import { describeGuidelineChange, formatSnapshotDate, REMEDIATION_LIMIT, selectRemediationTask, visibleImpactItems } from "../src/impact/presentation.js";
+import { simulateGuidelineChange } from "../src/impact/simulator.js";
 import { proposedRemediations } from "../src/impact/remediation.js";
 import { createRovoActionHandler } from "../src/rovo/index.js";
 
@@ -145,4 +146,40 @@ test("rulebook change descriptions separate additions, removals and unchanged va
   assert.deepEqual(describeGuidelineChange({ before: 1, after: 2 }), { kind: "value", before: "1:1", after: "2:1" });
   assert.deepEqual(describeGuidelineChange({ before: { width: 1080, height: 1080 }, after: { width: 1200, height: 628 } }),
     { kind: "value", before: "1080 × 1080 px", after: "1200 × 628 px" });
+});
+
+test("Graph and Simulator flag a new phrase and disclaimer even on already failing copy", () => {
+  const previous = { ...original, bannedPhrases: ["free forever"], requiredDisclaimers: ["Terms apply"] };
+  const current = { ...previous, bannedPhrases: ["FREE FOREVER", "50% off"],
+    requiredDisclaimers: ["Terms apply", "Ends Sunday"] };
+  const creatives = [creative({ adCopy: "Free forever, plus 50% off today" })];
+  const graph = analyzeImpact({ previous, current, creatives });
+  const sim = simulateGuidelineChange({ currentRules: previous, proposedOverrides: current, creatives });
+  for (const report of [graph, sim]) {
+    assert.equal(report.items[0].status, "already-noncompliant");
+    assert.equal(report.counts.affectedCreatives, 1);
+    assert.equal(report.counts.approvedRequiringReview, 1);
+    assert.deepEqual(report.items[0].impacts.map(({ newViolations }) => newViolations), [["50% off"], ["Ends Sunday"]]);
+  }
+  assert.equal(graph.creativesChecked, 1);
+  assert.equal(analyzeImpact({ previous: null, current, creatives }).creativesChecked, 0);
+  assert.equal(proposedRemediations(graph).length, 2);
+});
+
+test("remediation selection stops at 20 and allows another selection after deselecting", () => {
+  let selected = [];
+  for (let i = 0; i <= REMEDIATION_LIMIT; i++) selected = selectRemediationTask(selected, i, true);
+  assert.equal(selected.length, 20);
+  assert.equal(selected.includes(20), false);
+  assert.equal(selectRemediationTask(selected, 19, true).length, 20);
+  selected = selectRemediationTask(selectRemediationTask(selected, 0, false), 20, true);
+  assert.equal(selected.includes(20), true);
+  assert.equal(selected.includes(0), false);
+});
+
+test("snapshot dates are displayed only when available", () => {
+  assert.equal(formatSnapshotDate(null), "Unavailable");
+  assert.equal(formatSnapshotDate("not a date"), "Unavailable");
+  const timestamp = "2026-12-16T12:00:00Z";
+  assert.equal(formatSnapshotDate(timestamp), new Date(timestamp).toLocaleString());
 });

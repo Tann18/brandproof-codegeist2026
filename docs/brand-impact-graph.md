@@ -1,5 +1,9 @@
 # Brand Impact Graph
 
+For the demo, open **BrandProof Campaign Gallery** from the KAN space navigation and select **What-If Simulator**. Expand **Channel dimensions** to try width and height changes. The simulator compares recalculated baseline and proposed findings from saved evidence. Warnings can coexist with a passing audit. Insufficient evidence blocks a pass and can coexist with a known failure. The illustrative rework estimate is 1.5 hours per affected creative plus 0.5 hours per dual approval flagged for review.
+
+Campaign counts use Jira campaign labels or parent issues. Team ownership is unavailable. In the graph, remediation requests allow up to 20 selected tasks at a time.
+
 Brand Impact Graph is a tab in the Jira **BrandProof Campaign Gallery**. It compares the last two valid, published **Brand & Ad Guidelines** rulebooks and evaluates each visible issue's latest saved creative evidence. The first visit saves a baseline. Later page visits and **Refresh Impact** fetch the configured Confluence page again; fallback rules never advance the baseline or create a change report. The latest comparison remains visible until another valid rulebook change is detected.
 
 The snapshot is stored in the linked installation's Forge SQL database in `impact_rulebook_snapshot`. The additive `impact_remediation_tasks` table tracks Jira tasks created for the current rulebook signature, creative issue, and guideline. Existing audit, approval, pin and version rows are unchanged. There is no new Forge scope: `read:jira-work` and `write:jira-work` cover the Jira issue and link endpoints used here. The existing `BRANDPROOF_RULEBOOK_PAGE_ID` variable remains the only page selector; shared development uses page `917506`.

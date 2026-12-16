@@ -62,13 +62,14 @@ test("no-op simulation reports zero rule changes and zero rework", () => {
   const res = simulateGuidelineChange({ currentRules, proposedOverrides: {}, creatives, campaigns });
 
   assert.equal(res.changes.length, 0);
-  assert.equal(res.comparison.current.compliantCreatives, 1);
-  assert.equal(res.comparison.proposed.compliantCreatives, 1);
+  assert.equal(res.comparison.current.compliantCreatives, 2);
+  assert.equal(res.comparison.proposed.compliantCreatives, 2);
+  assert.equal(res.comparison.current.warningCreatives, 1);
   assert.equal(res.comparison.proposed.approvalsRequiringReview, 0);
   assert.equal(res.comparison.proposed.estimatedReworkHours, 0);
 });
 
-test("raising minimumContrastRatio flips approved creative and estimates rework", () => {
+test("raising contrast adds a warning and approval review without failing the audit", () => {
   const { currentRules, creatives, campaigns } = makeFixtures();
   const res = simulateGuidelineChange({
     currentRules,
@@ -79,9 +80,11 @@ test("raising minimumContrastRatio flips approved creative and estimates rework"
 
   assert.equal(res.counts.affectedCreatives, 1);
   assert.equal(res.counts.approvedRequiringReview, 1);
-  assert.equal(res.comparison.proposed.compliantCreatives, 0);
-  assert.equal(res.comparison.proposed.nonCompliantCreatives, 2);
-  assert.equal(res.comparison.proposed.campaignsAtRisk, 2);
+  assert.equal(res.items[0].status, "new-warning");
+  assert.equal(res.comparison.proposed.compliantCreatives, 2);
+  assert.equal(res.comparison.proposed.warningCreatives, 2);
+  assert.equal(res.comparison.proposed.nonCompliantCreatives, 0);
+  assert.equal(res.comparison.proposed.campaignsAtRisk, 0);
   assert.equal(res.comparison.proposed.estimatedReworkHours, 2.0);
 });
 
@@ -172,7 +175,8 @@ test("stress test: 500 mixed/malformed creatives simulate under 200ms with exact
 
   assert.ok(elapsed < 200, `Expected <200ms for 500 creatives, took ${elapsed.toFixed(1)}ms`);
   assert.equal(
-    tightened.comparison.proposed.compliantCreatives + tightened.comparison.proposed.nonCompliantCreatives,
+    tightened.comparison.proposed.compliantCreatives + tightened.comparison.proposed.nonCompliantCreatives +
+      tightened.comparison.proposed.insufficientEvidence,
     500
   );
   assert.ok(tightened.counts.manualReview > 0);
@@ -186,4 +190,29 @@ test("stress test: 500 mixed/malformed creatives simulate under 200ms with exact
     campaigns
   });
   assert.equal(relaxed.counts.affectedCreatives, 0);
+});
+
+test("missing evidence stays out of compliant totals, including with no proposed edits", () => {
+  const { currentRules, creatives } = makeFixtures();
+  const incomplete = { ...creatives[0], auditResult: { dominantColors: ["#FFFFFF", "invalid"] } };
+  const report = simulateGuidelineChange({ currentRules, creatives: [incomplete] });
+  assert.equal(report.comparison.current.compliantCreatives, 0);
+  assert.equal(report.comparison.proposed.insufficientEvidence, 1);
+  assert.equal(report.items[0].status, "manual-review");
+  assert.deepEqual(report.items[0].unavailable.map(({ category }) => category), ["dimensions", "color", "contrast"]);
+});
+
+test("simulated dimensions warn on resize, fail on aspect change, and reject malformed overrides", () => {
+  const { currentRules, creatives } = makeFixtures();
+  const simulate = (instagram) => simulateGuidelineChange({
+    currentRules, creatives: [creatives[0]], proposedOverrides: { channelSpecs: { instagram } }
+  });
+  const resized = simulate({ width: "720", height: "720" });
+  assert.equal(resized.items[0].impacts[0].after.status, "warn");
+  assert.equal(resized.comparison.proposed.compliantCreatives, 1);
+  const stretched = simulate({ width: "1200", height: "628" });
+  assert.equal(stretched.items[0].impacts[0].after.status, "fail");
+  assert.equal(stretched.comparison.proposed.nonCompliantCreatives, 1);
+  assert.equal(simulate({ width: "720.5", height: "720" }).changes.length, 0);
+  assert.equal(simulate({ width: "", height: "720" }).changes.length, 0);
 });

@@ -547,6 +547,9 @@ body {
 .sim-control { margin-bottom: 14px; }
 .sim-control label { display: block; font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; }
 .sim-control input[type="range"] { width: 100%; cursor: pointer; }
+.sim-control fieldset { display:flex; gap:12px; flex-wrap:wrap; margin:8px 0; border:1px solid #dfe1e6; border-radius:6px; }
+.sim-control fieldset input { display:block; width:8em; margin-top:4px; padding:5px; }
+.sim-control summary { cursor:pointer; font-weight:600; }
 .sim-control-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px; }
 .sim-chip { cursor: pointer; background: #ffffff; }
 .sim-chip:hover { background: #ffebe6; border-color: #ffbdad; }

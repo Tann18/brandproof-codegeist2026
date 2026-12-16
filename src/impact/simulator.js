@@ -1,5 +1,5 @@
-import { contrastRatio, evaluatePaletteCompliance, normalizeHex } from "../engine/colorMath.js";
-import { scanAdCopy } from "../engine/copyScanner.js";
+import { normalizeHex } from "../engine/colorMath.js";
+import { compareChangedFindings, creativeImpactStatus, evaluateSavedCreative } from "./evidence.js";
 
 function clamp(value, min, max, fallback) {
   const num = Number(value);
@@ -17,20 +17,6 @@ function normalizeHexList(items, fallback = []) {
   return [...new Set(items.map(normalizeHex).filter(Boolean))];
 }
 
-function validColors(colors) {
-  return Array.isArray(colors) ? colors.map(normalizeHex).filter(Boolean) : [];
-}
-
-function validDimensions(dims) {
-  return Boolean(
-    dims &&
-      Number.isInteger(dims.width) &&
-      dims.width > 0 &&
-      Number.isInteger(dims.height) &&
-      dims.height > 0
-  );
-}
-
 /**
  * Builds a candidate BrandRules object from the live rulebook plus user-simulated overrides.
  */
@@ -43,7 +29,7 @@ export function buildProposedRules(currentRules, overrides = {}) {
   );
   if (overrides.channelSpecs && typeof overrides.channelSpecs === "object") {
     for (const [channel, spec] of Object.entries(overrides.channelSpecs)) {
-      if (spec && Number(spec.width) > 0 && Number(spec.height) > 0) {
+      if (spec && [spec.width, spec.height].every((value) => Number.isSafeInteger(Number(value)) && Number(value) > 0)) {
         channelSpecs[channel] = { width: Number(spec.width), height: Number(spec.height) };
       }
     }
@@ -78,93 +64,21 @@ function diffGuidelines(previous, current) {
   return changes;
 }
 
-function checkRule(creative, rules, key) {
-  const audit = creative.auditResult || {};
-  if (key === "colors" || key === "maxColorDistance") {
-    const colors = validColors(audit.dominantColors);
-    if (!colors.length) return { status: "unavailable", reason: "Saved color samples are unavailable." };
-    const offBrand = evaluatePaletteCompliance(colors, rules.approvedHexColors, rules.maxColorDistance ?? 55).offBrandColors;
-    return offBrand.length
-      ? { status: "fail", reason: `${offBrand.length} sampled color(s) exceed palette tolerance; first: ${offBrand[0].sampled}.` }
-      : { status: "pass", reason: "Saved colors match the approved palette." };
-  }
-  if (key === "contrast") {
-    const colors = validColors(audit.dominantColors);
-    if (colors.length < 2) return { status: "unavailable", reason: "Two saved color samples are required for contrast." };
-    const ratio = contrastRatio(colors[0], colors[1]);
-    return {
-      status: ratio < (rules.minimumContrastRatio ?? 3) ? "warn" : "pass",
-      reason: `Saved color contrast is ${ratio}:1; simulated minimum is ${rules.minimumContrastRatio ?? 3}:1.`
-    };
-  }
-  if (key.startsWith("dimensions:")) {
-    const channel = key.slice(11);
-    if (creative.channel !== channel) return { status: "irrelevant", reason: "Different target channel." };
-    const dimensions = audit.dimensions;
-    const spec = rules.channelSpecs?.[channel];
-    if (!validDimensions(dimensions) || !spec) {
-      return { status: "unavailable", reason: "Saved image dimensions or channel specification are unavailable." };
-    }
-    const exact = dimensions.width === spec.width && dimensions.height === spec.height;
-    const near = Math.abs(dimensions.width / dimensions.height - spec.width / spec.height) < 0.08;
-    return {
-      status: exact ? "pass" : near ? "warn" : "fail",
-      reason: `Saved image is ${dimensions.width}×${dimensions.height}; ${channel} requires ${spec.width}×${spec.height}.`
-    };
-  }
-  if (key === "bannedPhrases" || key === "disclaimers") {
-    if (typeof creative.adCopy !== "string") return { status: "unavailable", reason: "Saved ad copy is unavailable." };
-    const category = key === "bannedPhrases" ? "copy" : "disclaimer";
-    const finding = scanAdCopy(creative.adCopy, rules).find((item) => item.category === category);
-    return { status: finding?.status || "pass", reason: finding?.message || "No promotional disclaimer is required for the saved copy." };
-  }
-  return { status: "unavailable", reason: "Unsupported guideline change." };
-}
-
-function isCreativeCompliant(creative, rules) {
-  const audit = creative.auditResult || {};
-  const colors = validColors(audit.dominantColors);
-  if (colors.length > 0) {
-    const offBrand = evaluatePaletteCompliance(colors, rules.approvedHexColors, rules.maxColorDistance ?? 55).offBrandColors;
-    if (offBrand.length > 0) return false;
-    if (colors.length >= 2 && contrastRatio(colors[0], colors[1]) < (rules.minimumContrastRatio ?? 3.0)) {
-      return false;
-    }
-  }
-  const spec = rules.channelSpecs?.[creative.channel];
-  if (validDimensions(audit.dimensions) && spec) {
-    if (audit.dimensions.width !== spec.width || audit.dimensions.height !== spec.height) {
-      return false;
-    }
-  }
-  if (typeof creative.adCopy === "string") {
-    const copyFindings = scanAdCopy(creative.adCopy, rules);
-    if (copyFindings.some((f) => f.status === "fail")) return false;
-  }
-  return true;
-}
-
-function summarizePortfolio(creatives, rules, campaigns) {
-  let compliant = 0;
-  let nonCompliant = 0;
+function summarizePortfolio(evaluated, side, campaigns) {
+  const summary = { totalCreatives: evaluated.length, compliantCreatives: 0, nonCompliantCreatives: 0,
+    warningCreatives: 0, insufficientEvidence: 0, campaignsAtRisk: 0 };
   const atRiskCampaigns = new Set();
-
-  for (const creative of creatives) {
-    if (isCreativeCompliant(creative, rules)) {
-      compliant += 1;
-    } else {
-      nonCompliant += 1;
-      const camp = campaigns?.[creative.issueKey];
-      if (camp) atRiskCampaigns.add(camp);
-    }
+  for (const { creative, [side]: findings } of evaluated) {
+    const unavailable = findings.some(({ status }) => status === "unavailable");
+    const failed = findings.some(({ status }) => status === "fail");
+    if (unavailable) summary.insufficientEvidence += 1;
+    if (failed) summary.nonCompliantCreatives += 1;
+    if (!unavailable && !failed) summary.compliantCreatives += 1;
+    if (findings.some(({ status }) => status === "warn")) summary.warningCreatives += 1;
+    if ((unavailable || failed) && campaigns?.[creative.issueKey]) atRiskCampaigns.add(campaigns[creative.issueKey]);
   }
-
-  return {
-    totalCreatives: creatives.length,
-    compliantCreatives: compliant,
-    nonCompliantCreatives: nonCompliant,
-    campaignsAtRisk: atRiskCampaigns.size
-  };
+  summary.campaignsAtRisk = atRiskCampaigns.size;
+  return summary;
 }
 
 /**
@@ -175,28 +89,21 @@ export function simulateGuidelineChange({ currentRules, proposedOverrides = {}, 
   const proposedRules = buildProposedRules(currentRules, proposedOverrides);
   const changes = diffGuidelines(currentRules, proposedRules);
 
-  const items = creatives.map((creative) => {
+  const evaluated = creatives.map((creative) => ({
+    creative,
+    before: evaluateSavedCreative(creative, currentRules),
+    after: changes.length ? evaluateSavedCreative(creative, proposedRules) : null
+  })).map((entry) => ({ ...entry, after: entry.after || entry.before }));
+  const items = evaluated.map(({ creative, before, after }) => {
     const campaign = campaigns?.[creative.issueKey] || null;
-    const impacts = changes
-      .map((change) => {
-        const before = checkRule(creative, currentRules, change.key);
-        const after = checkRule(creative, proposedRules, change.key);
-        const manual = before.status === "unavailable" || after.status === "unavailable";
-        const worsened =
-          !manual &&
-          before.status !== "irrelevant" &&
-          ((before.status === "pass" && ["warn", "fail"].includes(after.status)) ||
-            (before.status === "warn" && after.status === "fail"));
-        return { guideline: change.key, label: change.label, before, after, manual, worsened };
-      })
-      .filter((entry) => entry.before.status !== "irrelevant");
-
-    const manual = impacts.some((entry) => entry.manual);
+    const impacts = compareChangedFindings(changes, creative.channel, before, after);
+    const manual = after.some((entry) => entry.status === "unavailable");
     const worsened = impacts.some((entry) => entry.worsened);
-    const priorFailures = ["colors", "contrast", "bannedPhrases", "disclaimers", `dimensions:${creative.channel}`]
-      .some((key) => checkRule(creative, currentRules, key).status === "fail");
-    const status = manual ? "manual-review" : priorFailures ? "already-noncompliant" : worsened ? "newly-noncompliant" : "unaffected";
-
+    const status = creativeImpactStatus({
+      manual, affected: worsened,
+      priorFailure: before.some((finding) => finding.status === "fail"),
+      newFailure: impacts.some((entry) => entry.worsened && entry.after.status === "fail")
+    });
     return {
       issueKey: creative.issueKey,
       projectKey: creative.projectKey || creative.issueKey.split("-")[0],
@@ -210,6 +117,7 @@ export function simulateGuidelineChange({ currentRules, proposedOverrides = {}, 
       status,
       affected: worsened,
       requiresReview: worsened && creative.brandApproved && creative.legalApproved,
+      unavailable: after.filter((entry) => entry.status === "unavailable"),
       impacts: impacts.filter((entry) => entry.worsened || entry.manual)
     };
   });
@@ -223,8 +131,8 @@ export function simulateGuidelineChange({ currentRules, proposedOverrides = {}, 
     alreadyNonCompliant: items.filter((item) => item.status === "already-noncompliant").length
   };
 
-  const currentSummary = summarizePortfolio(creatives, currentRules, campaigns);
-  const proposedSummary = summarizePortfolio(creatives, proposedRules, campaigns);
+  const currentSummary = summarizePortfolio(evaluated, "before", campaigns);
+  const proposedSummary = summarizePortfolio(evaluated, "after", campaigns);
   const estimatedReworkHours = Number(
     (counts.affectedCreatives * 1.5 + counts.approvedRequiringReview * 0.5).toFixed(1)
   );

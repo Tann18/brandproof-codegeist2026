@@ -1,8 +1,6 @@
 import { ruleSignature } from "../confluence/ruleSignature.js";
 import { FALLBACK_SOURCE_TITLE } from "../confluence/ruleParser.js";
-import { validImageColors, validImageDimensions } from "../engine/auditCreative.js";
-import { contrastRatio, evaluatePaletteCompliance } from "../engine/imageAnalyzer.js";
-import { scanAdCopy } from "../engine/copyScanner.js";
+import { compareChangedFindings, creativeImpactStatus, evaluateSavedCreative } from "./evidence.js";
 
 export function isLiveRulebook(rules) {
   return Boolean(rules?.sourcePageTitle && rules.sourcePageTitle !== FALLBACK_SOURCE_TITLE);
@@ -32,57 +30,20 @@ export function changedGuidelines(previous, current) {
   return changes;
 }
 
-function check(creative, rules, key) {
-  const audit = creative.auditResult || {};
-  if (key === "colors") {
-    const colors = validImageColors(audit.dominantColors);
-    if (!colors.length) return { status: "unavailable", reason: "Saved color samples are unavailable." };
-    const offBrand = evaluatePaletteCompliance(colors, rules.approvedHexColors, rules.maxColorDistance ?? 55).offBrandColors;
-    return offBrand.length ? { status: "fail", reason: `${offBrand.length} sampled color(s) exceed the approved palette; first: ${offBrand[0].sampled}.` } : { status: "pass", reason: "Saved colors match the approved palette." };
-  }
-  if (key === "contrast") {
-    const colors = validImageColors(audit.dominantColors);
-    if (colors.length < 2) return { status: "unavailable", reason: "Two saved color samples are required for contrast." };
-    const ratio = contrastRatio(colors[0], colors[1]);
-    return { status: ratio < rules.minimumContrastRatio ? "warn" : "pass", reason: `Saved color contrast is ${ratio}:1; required minimum is ${rules.minimumContrastRatio}:1.` };
-  }
-  if (key.startsWith("dimensions:")) {
-    const channel = key.slice(11);
-    if (creative.channel !== channel) return { status: "irrelevant", reason: "Different target channel." };
-    const dimensions = audit.dimensions;
-    const spec = rules.channelSpecs?.[channel];
-    if (!validImageDimensions(dimensions) || !spec) return { status: "unavailable", reason: "Saved image dimensions or channel specification are unavailable." };
-    const exact = dimensions.width === spec.width && dimensions.height === spec.height;
-    const near = Math.abs(dimensions.width / dimensions.height - spec.width / spec.height) < 0.08;
-    return { status: exact ? "pass" : near ? "warn" : "fail", reason: `Saved image is ${dimensions.width}×${dimensions.height}; ${channel} requires ${spec.width}×${spec.height}.` };
-  }
-  if (key === "bannedPhrases" || key === "disclaimers") {
-    if (typeof creative.adCopy !== "string") return { status: "unavailable", reason: "Saved ad copy is unavailable." };
-    const category = key === "bannedPhrases" ? "copy" : "disclaimer";
-    const finding = scanAdCopy(creative.adCopy, rules).find((item) => item.category === category);
-    return { status: finding?.status || "pass", reason: finding?.message || "No promotional disclaimer is required for the saved copy." };
-  }
-  return { status: "unavailable", reason: "Unsupported guideline change." };
-}
-
 export function analyzeImpact({ previous, current, creatives, campaigns = {} }) {
   const changes = changedGuidelines(previous, current);
   const items = (previous ? creatives : []).map((creative) => {
     const campaign = campaigns[creative.issueKey] || null;
-    const impacts = changes.map((change) => {
-      const before = check(creative, previous, change.key);
-      const after = check(creative, current, change.key);
-      const manual = before.status === "unavailable" || after.status === "unavailable";
-      const worsened = !manual && before.status !== "irrelevant" &&
-        ((before.status === "pass" && ["warn", "fail"].includes(after.status)) ||
-          (before.status === "warn" && after.status === "fail"));
-      return { guideline: change.key, label: change.label, before, after, manual, worsened };
-    }).filter((entry) => entry.before.status !== "irrelevant");
+    const before = evaluateSavedCreative(creative, previous);
+    const after = evaluateSavedCreative(creative, current);
+    const impacts = compareChangedFindings(changes, creative.channel, before, after);
     const manual = impacts.some((entry) => entry.manual);
     const worsened = impacts.some((entry) => entry.worsened);
-    const priorFailures = ["colors", "contrast", "bannedPhrases", "disclaimers", `dimensions:${creative.channel}`]
-      .some((key) => check(creative, previous, key).status === "fail");
-    const status = manual ? "manual-review" : priorFailures ? "already-noncompliant" : worsened ? "newly-noncompliant" : "unaffected";
+    const status = creativeImpactStatus({
+      manual, affected: worsened,
+      priorFailure: before.some((finding) => finding.status === "fail"),
+      newFailure: impacts.some((entry) => entry.worsened && entry.after.status === "fail")
+    });
     return {
       issueKey: creative.issueKey, projectKey: creative.projectKey || creative.issueKey.split("-")[0], versionNum: creative.versionNum, title: creative.title,
       channel: creative.channel, score: creative.auditResult?.score ?? null,
@@ -93,6 +54,7 @@ export function analyzeImpact({ previous, current, creatives, campaigns = {} }) 
     };
   });
   return {
+    creativesChecked: previous ? items.length : 0,
     baseline: !previous, signature: current ? ruleSignature(current) : null, changes,
     items,
     counts: {

@@ -26,3 +26,15 @@ export function visibleImpactItems(report, campaign = "all", status = "all") {
     (campaign === "all" || item.campaign === campaign) &&
     (status === "all" || item.status === status));
 }
+export const REMEDIATION_LIMIT = 20;
+
+export function selectRemediationTask(selection, id, checked) {
+  if (!checked) return selection.filter((value) => value !== id);
+  if (selection.includes(id) || selection.length >= REMEDIATION_LIMIT) return selection;
+  return [...selection, id];
+}
+
+export function formatSnapshotDate(value) {
+  const date = new Date(value);
+  return value && Number.isFinite(date.getTime()) ? date.toLocaleString() : "Unavailable";
+}

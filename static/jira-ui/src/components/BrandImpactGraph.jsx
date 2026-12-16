@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
 import { invoke, router } from "@forge/bridge";
-import { describeGuidelineChange, visibleImpactItems } from "../../../../src/impact/presentation.js";
+import { describeGuidelineChange, formatSnapshotDate, REMEDIATION_LIMIT, selectRemediationTask, visibleImpactItems } from "../../../../src/impact/presentation.js";
 
 const STATUS = {
   "newly-noncompliant": { label: "Newly non-compliant", color: "#bf2600" },
   "already-noncompliant": { label: "Already non-compliant", color: "#bf2600" },
+  "new-warning": { label: "New warning", color: "#bf2600" },
   "manual-review": { label: "Manual review", color: "#b76e00" },
   unaffected: { label: "Unaffected", color: "#006644" }
 };
@@ -60,13 +61,13 @@ export default function BrandImpactGraph() {
   const [created, setCreated] = useState(null);
 
   const refresh = async ({ keepCreated = false } = {}) => {
-    setLoading(true); setError(""); setSelected(null); setPreviewTasks(false);
+    setLoading(true); setError(""); setReport(null); setSelected(null); setPreviewTasks(false);
     setCampaignFilter("all"); setStatusFilter("all");
     if (!keepCreated) setCreated(null);
     try {
       const next = await invoke("getImpactDashboard", {});
       setReport(next);
-      setSelectedTasks((next.tasks || []).filter((task) => !task.existingTaskKey).map((task) => task.id));
+      setSelectedTasks([]);
     } catch (failure) { setError(failure?.message || "Could not load the impact report."); }
     finally { setLoading(false); }
   };
@@ -93,11 +94,13 @@ export default function BrandImpactGraph() {
 
   return <section className="impact-dashboard">
     <header className="impact-heading"><div><h2>Brand Impact Graph</h2><p>See how a live guideline change affects saved creatives and campaigns.</p></div>
-      <button className="btn btn-primary" type="button" onClick={() => refresh()} disabled={loading}>{loading ? "Checking…" : "Refresh Impact"}</button></header>
+      <button className="btn btn-primary" type="button" onClick={() => refresh()} disabled={loading || creating}>{loading ? "Checking…" : "Refresh Impact"}</button></header>
     {error && <div className="error-banner" role="alert">{error}</div>}
     {loading && <div className="card" role="status">Checking the live rulebook and saved audits…</div>}
     {!loading && report && !report.live && <div className="card finding warn" role="status">{report.message}</div>}
     {!loading && report?.live && <>
+      <p className="muted">Rulebook: {report.source} | Snapshot recorded: {formatSnapshotDate(report.changedAt)} | {report.creativesChecked} creatives checked.</p>
+      <p className="muted">Campaigns use Jira campaign labels or parent issues. Team ownership is unavailable.</p>
       {report.baseline && <div className="card" role="status">Live rulebook baseline saved. Publish a guideline change, then select Refresh Impact to compare it.</div>}
       {!report.baseline && !report.changes.length && <div className="card" role="status">No guideline changes since the last detected update.</div>}
       <div className="impact-metrics">
@@ -120,13 +123,13 @@ export default function BrandImpactGraph() {
               <text x={node.x + 12} y={node.y + 28} fill="white" fontSize="14" fontWeight="600">{node.label.slice(0, 25)}</text><title>{node.label}</title></g>)}
           </svg></div> : <div className="card impact-empty">No creatives match these filters.</div>}
           {selectedNode && <div className="card impact-detail"><h3>{selectedNode.label}</h3>{selectedNode.type === "creative" ? <><p>{STATUS[selectedNode.data.status].label} · {selectedNode.data.score == null ? "Score unavailable" : `${selectedNode.data.score}/100`} · {selectedNode.data.brandApproved && selectedNode.data.legalApproved ? "Previously dual approved" : "Approval incomplete"}</p>
-            {selectedNode.data.impacts.map((impact) => <p key={impact.guideline}><strong>{impact.label}:</strong> {impact.before.reason} → {impact.after.reason}</p>)}
+            {selectedNode.data.impacts.map((impact) => <p key={impact.guideline}><strong>{impact.label}:</strong> {impact.before.reason} → {impact.after.reason}{!!impact.newViolations?.length && <> Newly flagged: {impact.newViolations.join(", ")}.</>}</p>)}
             <button className="btn" type="button" onClick={() => router.open(`/browse/${encodeURIComponent(selectedNode.data.issueKey)}`).catch(() => setError("Could not open the Jira issue."))}>Open Jira issue</button></> : selectedNode.type === "rule" ? <p>This changed guideline is connected to the visible creatives shown above. Its old and new values are in the summary.</p> : <p>Campaign identified by a Jira label or parent issue.</p>}</div>}
         </section> : <div className="card impact-empty" role="status"><strong>No creatives require action for this change.</strong><p>The guideline update is shown above. Saved creative evidence found no new violation or manual-review need.</p></div>}
         <section className="card impact-section"><div className="impact-section-heading"><h3>Remediation</h3><p>Create linked Jira tasks only for current, eligible impacts.</p></div>
-          <button className="btn" type="button" onClick={() => setPreviewTasks(!previewTasks)} disabled={!eligibleTasks.length}>{previewTasks ? "Hide task preview" : "Create Remediation Tasks"}</button>
+          <button className="btn" type="button" onClick={() => setPreviewTasks(!previewTasks)} disabled={creating || !eligibleTasks.length}>{previewTasks ? "Hide task preview" : "Create Remediation Tasks"}</button>
           {!eligibleTasks.length && <p className="muted">No current creative needs a new remediation task.</p>}
-          {previewTasks && !!eligibleTasks.length && <><p>Review proposed tasks before creating them in Jira.</p>{eligibleTasks.map((task) => <label className="impact-task" key={task.id}><input type="checkbox" checked={selectedTasks.includes(task.id)} onChange={(event) => setSelectedTasks((before) => event.target.checked ? [...before, task.id] : before.filter((id) => id !== task.id))} /> <strong>{task.issueKey} · {task.guideline}</strong> — {task.reason} {task.correction}</label>)}
+          {previewTasks && !!eligibleTasks.length && <><p>Select up to {REMEDIATION_LIMIT} tasks per request. {selectedTasks.length} selected.</p>{eligibleTasks.map((task) => <label className="impact-task" key={task.id}><input type="checkbox" checked={selectedTasks.includes(task.id)} disabled={creating || (selectedTasks.length >= REMEDIATION_LIMIT && !selectedTasks.includes(task.id))} onChange={(event) => setSelectedTasks((before) => selectRemediationTask(before, task.id, event.target.checked))} /> <strong>{task.issueKey} · {task.guideline}</strong> — {task.reason} {task.correction}</label>)}
             <button className="btn btn-primary" type="button" disabled={creating || !selectedTasks.length} onClick={createTasks}>{creating ? "Creating…" : `Confirm creation of ${selectedTasks.length} task(s)`}</button></>}
           {!!existingTasks.length && <div className="impact-existing"><h4>Tasks already created for this guideline change</h4>{existingTasks.map((task) => <button key={task.id} className="btn" type="button" onClick={() => router.open(`/browse/${encodeURIComponent(task.existingTaskKey)}`).catch(() => setError("Could not open the Jira task."))}>{task.existingTaskKey}</button>)}</div>}
           {created?.signature === report.signature && !!created.results.length && <div className="impact-created" role="status"><h4>Result of this request</h4>{created.results.map((task) => <p key={task.id}>{task.taskKey ? <button className="btn" type="button" onClick={() => router.open(`/browse/${encodeURIComponent(task.taskKey)}`).catch(() => setError("Could not open the Jira task."))}>{task.taskKey}</button> : task.error} {task.warning}</p>)}</div>}

@@ -1,11 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { invoke, router } from "@forge/bridge";
 import { simulateGuidelineChange } from "../../../../src/impact/simulator.js";
+import { formatSnapshotDate } from "../../../../src/impact/presentation.js";
 import { normalizeHex } from "../../../../src/engine/colorMath.js";
 
 const STATUS_BADGE = {
   "newly-noncompliant": { label: "Newly non-compliant", cls: "pill-red" },
   "already-noncompliant": { label: "Already non-compliant", cls: "pill-red" },
+  "new-warning": { label: "New warning", cls: "pill-amber" },
   "manual-review": { label: "Manual review", cls: "pill-amber" },
   unaffected: { label: "Unaffected", cls: "pill-green" }
 };
@@ -20,6 +22,7 @@ export default function WhatIfSimulator() {
   const [colors, setColors] = useState([]);
   const [bannedPhrases, setBannedPhrases] = useState([]);
   const [disclaimers, setDisclaimers] = useState([]);
+  const [dimensions, setDimensions] = useState({});
 
   const [newHex, setNewHex] = useState("");
   const [hexError, setHexError] = useState("");
@@ -32,6 +35,7 @@ export default function WhatIfSimulator() {
     setColors([...(rules?.approvedHexColors || [])]);
     setBannedPhrases([...(rules?.bannedPhrases || [])]);
     setDisclaimers([...(rules?.requiredDisclaimers || [])]);
+    setDimensions(Object.fromEntries(Object.entries(rules?.channelSpecs || {}).map(([channel, spec]) => [channel, { ...spec }])));
     setNewHex("");
     setHexError("");
     setNewPhrase("");
@@ -65,12 +69,13 @@ export default function WhatIfSimulator() {
         maxColorDistance: maxDistance,
         approvedHexColors: colors,
         bannedPhrases,
-        requiredDisclaimers: disclaimers
+        requiredDisclaimers: disclaimers,
+        channelSpecs: dimensions
       },
       creatives: baseline.creatives || [],
       campaigns: baseline.campaigns || {}
     });
-  }, [baseline, contrast, maxDistance, colors, bannedPhrases, disclaimers]);
+  }, [baseline, contrast, maxDistance, colors, bannedPhrases, disclaimers, dimensions]);
 
   const toggleItem = (list, setList, value) => {
     setList((prev) =>
@@ -115,7 +120,7 @@ export default function WhatIfSimulator() {
   }
 
   if (error) {
-    return <div className="error-banner" role="alert">{error}</div>;
+    return <div className="error-banner" role="alert">{error} <button type="button" className="btn" onClick={loadBaseline}>Retry</button></div>;
   }
 
   const cur = simulation?.comparison?.current;
@@ -138,7 +143,7 @@ export default function WhatIfSimulator() {
             className="btn"
             onClick={() => applyRuleDefaults(baseline.rules)}
           >
-            Reset to Live Rulebook
+            Reset to Baseline
           </button>
           <button type="button" className="btn btn-primary" onClick={loadBaseline}>
             Reload Portfolio
@@ -152,9 +157,24 @@ export default function WhatIfSimulator() {
         </div>
       )}
 
+      <div className="muted">Rulebook: {baseline.rules.sourcePageTitle || (baseline.live ? "Live Confluence" : "Fallback guidelines")} | Baseline captured: {formatSnapshotDate(baseline.capturedAt)} | {cur?.totalCreatives || 0} creatives checked.<br />Campaigns use Jira campaign labels or parent issues. Team ownership is unavailable.</div>
       <div className="sim-grid">
         <div className="card">
           <h3 className="card-title">Proposed Guideline Controls</h3>
+          <details className="sim-control">
+            <summary>Channel dimensions (px)</summary>
+            {!Object.keys(dimensions).length && <p className="muted">The baseline has no channel dimensions.</p>}
+            {Object.entries(dimensions).map(([channel, spec]) => <fieldset key={channel}>
+              <legend>{channel}</legend>
+              {["width", "height"].map((field) => <label key={field}>{field === "width" ? "Width" : "Height"}
+                <input type="number" min="1" step="1" value={spec[field]} onChange={(event) => {
+                  const value = event.target.value;
+                  setDimensions((previous) => ({ ...previous, [channel]: { ...previous[channel], [field]: value } }));
+                }} />
+              </label>)}
+              {![spec.width, spec.height].every((value) => Number.isSafeInteger(Number(value)) && Number(value) > 0) && <p className="finding warn">Enter two positive whole numbers. Baseline dimensions apply until both values are valid.</p>}
+            </fieldset>)}
+          </details>
 
           <div className="sim-control">
             <div className="sim-control-head">
@@ -284,8 +304,8 @@ export default function WhatIfSimulator() {
                 <thead>
                   <tr>
                     <th>Metric</th>
-                    <th>Current</th>
-                    <th>Simulated</th>
+                    <th>Recalculated baseline</th>
+                    <th>Proposed rules</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -307,6 +327,8 @@ export default function WhatIfSimulator() {
                       </strong>
                     </td>
                   </tr>
+                  <tr><td>Creatives with warnings</td><td>{cur.warningCreatives}</td><td>{prop.warningCreatives}</td></tr>
+                  <tr><td>Insufficient evidence</td><td>{cur.insufficientEvidence}</td><td>{prop.insufficientEvidence}</td></tr>
                   <tr>
                     <td>Approved requiring review</td>
                     <td>0</td>
@@ -326,7 +348,7 @@ export default function WhatIfSimulator() {
                     </td>
                   </tr>
                   <tr>
-                    <td>Estimated rework</td>
+                    <td>Illustrative rework estimate</td>
                     <td>0 hrs</td>
                     <td><strong>{prop.estimatedReworkHours} hrs</strong></td>
                   </tr>
@@ -334,7 +356,8 @@ export default function WhatIfSimulator() {
               </table>
             )}
             <div className="muted" style={{ marginTop: 6 }}>
-              Simulation only — Confluence guidelines and Jira approvals are unchanged.
+              Both columns recalculate saved evidence. Warnings and insufficient evidence can overlap with known failures. Rework estimate: 1.5 hours per affected creative plus 0.5 hours per dual approval flagged for review.
+              <br />Simulation only — Confluence guidelines and Jira approvals are unchanged.
             </div>
           </div>
 
@@ -356,15 +379,17 @@ export default function WhatIfSimulator() {
                         <div style={{ marginTop: 4, fontSize: 12 }}>
                           {item.impacts.map((imp) => (
                             <div key={imp.guideline} className="muted">
-                              <strong>{imp.label}:</strong> {imp.after.reason}
+                              <strong>{imp.label}:</strong> {imp.before.reason} {"\u2192"} {imp.after.reason}{!!imp.newViolations?.length && <> Newly flagged: {imp.newViolations.join(", ")}.</>}
                             </div>
                           ))}
                         </div>
                       ) : (
                         <div className="muted" style={{ marginTop: 3 }}>
-                          No new violation under simulated rules.
+                          No newly flagged finding under proposed rules.
                         </div>
                       )}
+                      {item.unavailable.length > 0 && <p className="muted">Insufficient evidence: {item.unavailable.map((finding) => finding.message).join(" ")}</p>}
+                      {item.requiresReview && <p className="muted">Dual approval would need review.</p>}
                       <div style={{ marginTop: 6 }}>
                         <button
                           type="button"

@@ -8,7 +8,7 @@ const PROMO_CLAIM_PATTERNS = [
   /\blimited\s+time\b/i
 ];
 
-function normalizeForMatch(value) {
+export function normalizeForMatch(value) {
   return String(value || "")
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
