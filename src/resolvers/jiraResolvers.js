@@ -8,7 +8,7 @@ import { analyzeImpact, isLiveRulebook } from "../impact/analysis.js";
 import { visibleIssueMetadata, createLinkedRemediationTask } from "../impact/jira.js";
 import { proposedRemediations } from "../impact/remediation.js";
 import { REMEDIATION_LIMIT } from "../impact/presentation.js";
-import { observeRulebook, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
+import { observeRulebook, resetRulebookBaseline, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
 import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
 import { createStudioIssueAccess, filterVisibleCreatives, requireStudioProject } from "./studioAccess.js";
 import {
@@ -206,6 +206,16 @@ async function impactDashboard(projectKey) {
 
 resolver.define("getImpactDashboard", async ({ payload, context }) => {
   const projectKey = requireStudioProject(context, payload);
+  return impactDashboard(projectKey);
+});
+
+resolver.define("resetImpactBaseline", async ({ payload, context }) => {
+  const projectKey = requireStudioProject(context, payload);
+  const rules = await getActiveBrandRules();
+  const { live } = await resetRulebookBaseline(rules);
+  if (!live) {
+    return { live: false, message: "Live Confluence guidelines are unavailable. Cannot update the baseline." };
+  }
   return impactDashboard(projectKey);
 });
 

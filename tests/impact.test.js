@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advanceRulebookSnapshot, analyzeImpact, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
+import { advanceRulebookSnapshot, analyzeImpact, baselineRulebookSnapshot, changedGuidelines, isLiveRulebook } from "../src/impact/analysis.js";
+import { FALLBACK_SOURCE_TITLE } from "../src/confluence/ruleParser.js";
 import { describeGuidelineChange, formatSnapshotDate, REMEDIATION_LIMIT, selectRemediationTask, visibleImpactItems } from "../src/impact/presentation.js";
 import { simulateGuidelineChange } from "../src/impact/simulator.js";
 import { proposedRemediations } from "../src/impact/remediation.js";
@@ -182,4 +183,14 @@ test("snapshot dates are displayed only when available", () => {
   assert.equal(formatSnapshotDate("not a date"), "Unavailable");
   const timestamp = "2026-12-16T12:00:00Z";
   assert.equal(formatSnapshotDate(timestamp), new Date(timestamp).toLocaleString());
+});
+
+test("baselineRulebookSnapshot promotes the current live rulebook to the new baseline", () => {
+  const updated = { ...original, minimumContrastRatio: 3 };
+  assert.equal(baselineRulebookSnapshot({ ...original, sourcePageTitle: FALLBACK_SOURCE_TITLE }), null);
+  const reset = baselineRulebookSnapshot(updated, "2026-12-17T00:00:00Z");
+  assert.deepEqual(reset, { previous: null, current: updated, changedAt: "2026-12-17T00:00:00Z" });
+  const report = analyzeImpact({ previous: reset.previous, current: reset.current, creatives: [creative()] });
+  assert.equal(report.baseline, true);
+  assert.equal(report.changes.length, 0);
 });

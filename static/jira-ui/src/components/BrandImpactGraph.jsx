@@ -58,6 +58,7 @@ export default function BrandImpactGraph() {
   const [previewTasks, setPreviewTasks] = useState(false);
   const [selectedTasks, setSelectedTasks] = useState([]);
   const [creating, setCreating] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [created, setCreated] = useState(null);
 
   const refresh = async ({ keepCreated = false } = {}) => {
@@ -92,9 +93,26 @@ export default function BrandImpactGraph() {
     finally { setCreating(false); }
   };
 
+  const resetBaseline = async () => {
+    setResetting(true); setError(""); setSelected(null); setPreviewTasks(false);
+    setSelectedTasks([]); setCreated(null);
+    try {
+      const next = await invoke("resetImpactBaseline", {});
+      setReport(next);
+    } catch (failure) { setError(failure?.message || "Could not update the rulebook baseline."); }
+    finally { setResetting(false); }
+  };
+
   return <section className="impact-dashboard">
     <header className="impact-heading"><div><h2>Brand Impact Graph</h2><p>See how a live guideline change affects saved creatives and campaigns.</p></div>
-      <button className="btn btn-primary" type="button" onClick={() => refresh()} disabled={loading || creating}>{loading ? "Checking…" : "Refresh Impact"}</button></header>
+      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+        {!loading && report?.live && !report?.baseline && !!report?.changes?.length && (
+          <button className="btn" type="button" onClick={resetBaseline} disabled={loading || creating || resetting}>
+            {resetting ? "Updating…" : "Set as New Baseline"}
+          </button>
+        )}
+        <button className="btn btn-primary" type="button" onClick={() => refresh()} disabled={loading || creating || resetting}>{loading ? "Checking…" : "Refresh Impact"}</button>
+      </div></header>
     {error && <div className="error-banner" role="alert">{error}</div>}
     {loading && <div className="card" role="status">Checking the live rulebook and saved audits…</div>}
     {!loading && report && !report.live && <div className="card finding warn" role="status">{report.message}</div>}

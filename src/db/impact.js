@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { sql } from "@forge/sql";
 import { ensureSchema } from "./schema.js";
-import { advanceRulebookSnapshot, isLiveRulebook } from "../impact/analysis.js";
+import { advanceRulebookSnapshot, baselineRulebookSnapshot, isLiveRulebook } from "../impact/analysis.js";
 
 export async function readRulebookSnapshot() {
   await ensureSchema();
@@ -26,6 +26,24 @@ export async function observeRulebook(rules) {
     }
   } else if (changed) {
     await sql.prepare("UPDATE impact_rulebook_snapshot SET previous_json = current_json, current_json = ?, changed_at = ? WHERE id = 1")
+      .bindParams(JSON.stringify(next.current), next.changedAt).execute();
+  }
+  return { snapshot: await readRulebookSnapshot(), live: true };
+}
+
+export async function resetRulebookBaseline(rules, changedAt = new Date().toISOString()) {
+  const next = baselineRulebookSnapshot(rules, changedAt);
+  if (!next) return { snapshot: await readRulebookSnapshot(), live: false };
+  const existing = await readRulebookSnapshot();
+  if (!existing) {
+    try {
+      await sql.prepare("INSERT INTO impact_rulebook_snapshot (id, current_json, previous_json, changed_at) VALUES (1, ?, NULL, ?)")
+        .bindParams(JSON.stringify(next.current), next.changedAt).execute();
+    } catch (error) {
+      if (error?.context?.debug?.errno !== 1062) throw error;
+    }
+  } else {
+    await sql.prepare("UPDATE impact_rulebook_snapshot SET previous_json = NULL, current_json = ?, changed_at = ? WHERE id = 1")
       .bindParams(JSON.stringify(next.current), next.changedAt).execute();
   }
   return { snapshot: await readRulebookSnapshot(), live: true };

@@ -13,6 +13,11 @@ export function advanceRulebookSnapshot(existing, rules, changedAt = new Date().
   return { snapshot: { previous: existing?.current || null, current: rules, changedAt }, changed: true };
 }
 
+export function baselineRulebookSnapshot(rules, changedAt = new Date().toISOString()) {
+  if (!isLiveRulebook(rules)) return null;
+  return { previous: null, current: rules, changedAt };
+}
+
 export function changedGuidelines(previous, current) {
   if (!previous || !current) return [];
   const changes = [];
