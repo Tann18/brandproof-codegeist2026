@@ -8,7 +8,7 @@ const CHANNELS = {
   banner: "Web Banner"
 };
 
-export function AssetPreview({ asset, resolverName = "getApprovedAssetPreview", className = "approved-preview" }) {
+function AssetPreview({ asset }) {
   const container = useRef(null);
   const [visible, setVisible] = useState(false);
   const [preview, setPreview] = useState({ loading: true, src: null });
@@ -31,14 +31,14 @@ export function AssetPreview({ asset, resolverName = "getApprovedAssetPreview", 
   useEffect(() => {
     if (!visible) return;
     let active = true;
-    invoke(resolverName, { id: asset.id, issueKey: asset.issueKey, version: asset.versionNum })
+    invoke("getApprovedAssetPreview", { id: asset.id, issueKey: asset.issueKey })
       .then((src) => { if (active) setPreview({ loading: false, src }); })
       .catch(() => { if (active) setPreview({ loading: false, src: null }); });
     return () => { active = false; };
-  }, [visible, resolverName, asset.id, asset.issueKey, asset.versionNum]);
+  }, [visible, asset.id, asset.issueKey]);
 
   return (
-    <div ref={container} className={className}>
+    <div ref={container} className="approved-preview">
       {preview.src ? (
         <img
           src={preview.src}

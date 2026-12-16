@@ -351,53 +351,43 @@ export async function resetApprovalsForNewVersion(issueKey, newVersion, actor = 
   return true;
 }
 
+export const LATEST_CAMPAIGN_CREATIVES_SQL = `
+  SELECT cv.id, cv.issue_key, cv.project_key, cv.version_num, cv.title, cv.channel,
+         cv.filename, cv.ad_copy, cv.image_data_url, cv.audit_json, cv.created_at,
+         ag.brand_approved, ag.legal_approved, ag.brand_approved_by, ag.legal_approved_by
+  FROM creative_versions cv
+  LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key AND cv.version_num = ag.version_num
+  WHERE (? IS NULL OR cv.project_key = ?)
+    AND NOT EXISTS (
+      SELECT 1 FROM creative_versions newer
+      WHERE newer.issue_key = cv.issue_key AND newer.version_num > cv.version_num
+    )
+  ORDER BY cv.created_at DESC, cv.issue_key`;
+
+export function readCampaignCreative(row) {
+  return {
+    id: row.id,
+    issueKey: row.issue_key,
+    projectKey: row.project_key,
+    versionNum: Number(row.version_num),
+    title: row.title,
+    channel: row.channel,
+    filename: row.filename,
+    adCopy: row.ad_copy,
+    imageDataUrl: row.image_data_url,
+    auditResult: JSON.parse(row.audit_json || "{}"),
+    brandApproved: Number(row.brand_approved) === 1,
+    legalApproved: Number(row.legal_approved) === 1,
+    brandApprovedBy: row.brand_approved_by || null,
+    legalApprovedBy: row.legal_approved_by || null,
+    createdAt: row.created_at
+  };
+}
+
 export async function listCampaignCreatives(projectKey = null) {
   await ensureSchema();
-  const query = projectKey
-    ? sql
-        .prepare(
-          `SELECT cv.id, cv.issue_key, cv.project_key, cv.version_num, cv.title, cv.channel, cv.filename, cv.ad_copy, cv.image_data_url, cv.audit_json, cv.created_at,
-                  ag.brand_approved, ag.legal_approved, ag.brand_approved_by, ag.legal_approved_by
-           FROM creative_versions cv
-           LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key AND cv.version_num = ag.version_num
-           WHERE cv.project_key = ?
-           ORDER BY cv.created_at DESC`
-        )
-        .bindParams(projectKey)
-    : sql.prepare(
-        `SELECT cv.id, cv.issue_key, cv.project_key, cv.version_num, cv.title, cv.channel, cv.filename, cv.ad_copy, cv.image_data_url, cv.audit_json, cv.created_at,
-                ag.brand_approved, ag.legal_approved, ag.brand_approved_by, ag.legal_approved_by
-         FROM creative_versions cv
-         LEFT JOIN approval_gates ag ON cv.issue_key = ag.issue_key AND cv.version_num = ag.version_num
-         ORDER BY cv.created_at DESC`
-      );
-
-  const res = await query.execute();
-  // Keep latest version per issueKey
-  const byIssue = new Map();
-  for (const row of res.rows || []) {
-    const existing = byIssue.get(row.issue_key);
-    if (!existing || Number(row.version_num) > existing.versionNum) {
-      byIssue.set(row.issue_key, {
-        id: row.id,
-        issueKey: row.issue_key,
-        projectKey: row.project_key,
-        versionNum: Number(row.version_num),
-        title: row.title,
-        channel: row.channel,
-        filename: row.filename,
-        adCopy: row.ad_copy,
-        imageDataUrl: row.image_data_url,
-        auditResult: JSON.parse(row.audit_json || "{}"),
-        brandApproved: Boolean(row.brand_approved),
-        legalApproved: Boolean(row.legal_approved),
-        brandApprovedBy: row.brand_approved_by || null,
-        legalApprovedBy: row.legal_approved_by || null,
-        createdAt: row.created_at
-      });
-    }
-  }
-  return Array.from(byIssue.values());
+  const result = await sql.prepare(LATEST_CAMPAIGN_CREATIVES_SQL).bindParams(projectKey, projectKey).execute();
+  return (result.rows || []).map(readCampaignCreative);
 }
 
 export async function logAuditEvent({ issueKey, actor, action, details }) {

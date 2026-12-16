@@ -9,7 +9,6 @@ import { visibleIssueMetadata, createLinkedRemediationTask } from "../impact/jir
 import { proposedRemediations } from "../impact/remediation.js";
 import { REMEDIATION_LIMIT } from "../impact/presentation.js";
 import { observeRulebook, listRemediationTasks, saveRemediationTask } from "../db/impact.js";
-import { findCampaignPreview, listCampaignGalleryVersions } from "../db/campaignGallery.js";
 import { fetchVisibleIssueKeys } from "../macro/approvedGallery.js";
 import { createStudioIssueAccess, filterVisibleCreatives, requireStudioProject } from "./studioAccess.js";
 import {
@@ -178,7 +177,7 @@ resolver.define("deleteVersion", async ({ payload, context }) => {
 resolver.define("getCampaignGallery", async ({ payload, context }) => {
   const projectKey = requireStudioProject(context, payload);
   const [creatives, brandRules] = await Promise.all([
-    listCampaignGalleryVersions(projectKey),
+    listCampaignCreatives(projectKey),
     getActiveBrandRules()
   ]);
   const visibleCreatives = await filterVisibleCreatives(creatives, (keys) => fetchVisibleIssueKeys(
@@ -190,14 +189,6 @@ resolver.define("getCampaignGallery", async ({ payload, context }) => {
     keys
   ));
   return { projectKey, creatives: visibleCreatives, brandRules };
-});
-
-resolver.define("getCampaignCreativePreview", async ({ payload, context }) => {
-  requireStudioProject(context, payload);
-  const version = payload?.version;
-  if (!Number.isSafeInteger(version) || version < 1) return null;
-  const { projectKey, issueKey } = await requireIssue({ context, payload, allowProjectSelection: true });
-  return findCampaignPreview(projectKey, issueKey, version);
 });
 
 async function impactDashboard(projectKey) {
